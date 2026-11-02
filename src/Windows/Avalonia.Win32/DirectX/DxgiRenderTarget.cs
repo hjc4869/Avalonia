@@ -181,6 +181,10 @@ namespace Avalonia.Win32.DirectX
             _backgroundApplied = background;
         }
 
+        protected override PlatformSurfaceColorVolume? PreferredColorVolume =>
+            (_window as EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfoWithColorVolume)
+            ?.PreferredColorVolume;
+
         public override void Dispose()
         {
             _connection.RemoveTarget(this);

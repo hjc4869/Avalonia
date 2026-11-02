@@ -5,6 +5,7 @@
 #include "rendertarget.h"
 #include "AvnView.h"
 #import "crapium.h"
+#include <mutex>
 
 
 class API_AVAILABLE(macos(12.0)) AvnMTLSharedEvent : public ComSingleObject<IAvnMTLSharedEvent, &IID_IAvnMTLSharedEvent>
@@ -186,13 +187,15 @@ class AvnMetalRenderSession : public ComSingleObject<IAvnMetalRenderingSession, 
     AvnPixelSize _size;
     double _scaling;
     bool _presentWithTransaction;
+    AvnSurfaceColorInfo _colorInfo;
 public:
     FORWARD_IUNKNOWN()
 
-    AvnMetalRenderSession(const ComPtr<AvnMetalDevice>& device, CAMetalLayer* layer, id <CAMetalDrawable> drawable, const AvnPixelSize &size, double scaling, bool presentWithTransaction)
+    AvnMetalRenderSession(const ComPtr<AvnMetalDevice>& device, CAMetalLayer* layer, id <CAMetalDrawable> drawable, const AvnPixelSize &size, double scaling, bool presentWithTransaction, AvnSurfaceColorInfo colorInfo)
             : _drawable(drawable), _size(size), _scaling(scaling), _queue(device->queue),
-            _texture([drawable texture]), _presentWithTransaction(presentWithTransaction) {
+            _texture([drawable texture]), _presentWithTransaction(presentWithTransaction), _colorInfo(colorInfo) {
         _layer = layer;
+        _colorInfo.PixelFormat = _texture.pixelFormat == MTLPixelFormatRGBA16Float ? kAvnRgbaF16 : kAvnBgra8888;
     }
 
     HRESULT GetPixelSize(AvnPixelSize *ret) override {
@@ -206,6 +209,13 @@ public:
 
     void *GetTexture() override {
         return (__bridge void*) _texture;
+    }
+
+    HRESULT GetColorInfo(AvnSurfaceColorInfo* ret) override {
+        if (ret == nullptr)
+            return E_POINTER;
+        *ret = _colorInfo;
+        return S_OK;
     }
 
     ~AvnMetalRenderSession()
@@ -232,6 +242,8 @@ class AvnMetalRenderTarget : public ComSingleObject<IAvnMetalRenderTarget, &IID_
 {
     CAMetalLayer* _layer;
     ComPtr<AvnMetalDevice> _device;
+    std::mutex _colorInfoMutex;
+    AvnSurfaceColorInfo _colorInfo = {kAvnBgra8888, 1, 1};
 public:
     FORWARD_IUNKNOWN()
     AvnMetalRenderTarget(CAMetalLayer* layer, const ComPtr<AvnMetalDevice>& device)
@@ -258,6 +270,15 @@ public:
         // Skip the frame instead for now, the render loop will draw it once a drawable is available.
         static const bool canCheck = [CAMetalLayer instancesRespondToSelector:@selector(isDrawableAvailable)];
         return !canCheck || [_layer isDrawableAvailable];
+    }
+
+    AvnPixelFormat GetPixelFormat() override {
+        return _layer.pixelFormat == MTLPixelFormatRGBA16Float ? kAvnRgbaF16 : kAvnBgra8888;
+    }
+
+    void SetColorInfo(AvnSurfaceColorInfo info) {
+        std::lock_guard<std::mutex> guard(_colorInfoMutex);
+        _colorInfo = info;
     }
 
     HRESULT BeginDrawing(AvnPixelSize size, double scaling, ComPtr<IAvnMetalRenderingSession>& ret) override {
@@ -292,7 +313,12 @@ public:
             return E_FAIL;
         }
 
-        ret = comnew<AvnMetalRenderSession>(_device, _layer, drawable, size, scaling, presentWithTransaction);
+        AvnSurfaceColorInfo colorInfo;
+        {
+            std::lock_guard<std::mutex> guard(_colorInfoMutex);
+            colorInfo = _colorInfo;
+        }
+        ret = comnew<AvnMetalRenderSession>(_device, _layer, drawable, size, scaling, presentWithTransaction, colorInfo);
         return 0;
     }
 };
@@ -303,13 +329,27 @@ public:
     CAMetalLayer* _layer;
     ComPtr<AvnMetalRenderTarget> _target;
 }
-- (MetalRenderTarget *)initWithDevice:(const ComPtr<IAvnMetalDevice>&)device {
+- (MetalRenderTarget *)initWithDevice:(const ComPtr<IAvnMetalDevice>&)device extendedLinear:(bool)extendedLinear {
+    self = [super init];
     _device = device.dynamicCast<AvnMetalDevice>();
     if(!_device)
         return nil;
     _layer = [CAMetalLayer new];
     _layer.opaque = false;
     _layer.device = _device->device;
+    _layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    auto colorSpaceName = kCGColorSpaceSRGB;
+    if (@available(macOS 10.15, *))
+    {
+        if (extendedLinear)
+        {
+            _layer.pixelFormat = MTLPixelFormatRGBA16Float;
+            colorSpaceName = kCGColorSpaceExtendedLinearSRGB;
+        }
+    }
+    auto colorSpace = CGColorSpaceCreateWithName(colorSpaceName);
+    _layer.colorspace = colorSpace;
+    CGColorSpaceRelease(colorSpace);
     _target = comnew<AvnMetalRenderTarget>(_layer, _device);
     return self;
 }
@@ -318,6 +358,19 @@ public:
 -(ComPtr<IAvnMetalRenderTarget>) createRenderTarget
 {
     return _target;
+}
+
+- (AvnPixelFormat)pixelFormat {
+    return _target->GetPixelFormat();
+}
+
+- (void)setColorInfo:(AvnSurfaceColorInfo)info {
+    _target->SetColorInfo(info);
+}
+
+- (void)setHdrContent:(bool)hasHdrContent {
+    if (@available(macOS 10.15, *))
+        _layer.wantsExtendedDynamicRangeContent = hasHdrContent && [self pixelFormat] == kAvnRgbaF16;
 }
 
 - (void)resize:(AvnPixelSize)size withScale:(float)scale {

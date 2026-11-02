@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Metal;
+using Avalonia.Platform;
 using CoreAnimation;
 using Metal;
 
@@ -11,12 +12,15 @@ internal class MetalDrawingSession : IMetalPlatformSurfaceRenderingSession
     private readonly ICAMetalDrawable _drawable;
     private readonly IMTLTexture _texture;
 
-    public MetalDrawingSession(MetalDevice device, ICAMetalDrawable drawable, PixelSize size, double scaling)
+    public MetalDrawingSession(MetalDevice device, ICAMetalDrawable drawable, PixelSize size, double scaling,
+        PlatformSurfaceColorFormat colorFormat, PlatformSurfaceColorVolume? colorVolume)
     {
         _device = device;
         _drawable = drawable;
         Size = size;
         Scaling = scaling;
+        ColorFormat = colorFormat;
+        PreferredColorVolume = colorVolume;
         _texture = _drawable.Texture;
         Texture = _texture.Handle;
     }
@@ -43,4 +47,8 @@ internal class MetalDrawingSession : IMetalPlatformSurfaceRenderingSession
     public double Scaling { get; }
 
     public bool IsYFlipped => false;
+
+    public PlatformSurfaceColorFormat ColorFormat { get; }
+
+    public PlatformSurfaceColorVolume? PreferredColorVolume { get; }
 }
