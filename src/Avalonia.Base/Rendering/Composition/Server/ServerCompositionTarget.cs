@@ -345,7 +345,9 @@ namespace Avalonia.Rendering.Composition.Server
                         {
                             renderTargetContext.Transform = Matrix.Identity;
                             var rect = new PixelRect(PixelSize).ToRect(1);
-                            if (partialPresentationHistory != null)
+                            // A dirty region covering the whole surface is copied the way a full frame is.
+                            if (partialPresentationHistory != null
+                                && !CoversSurface(partialPresentationHistory.BufferDirtyRects))
                             {
                                 // BufferDirtyRects are already merged by DirtyRects; the default GPU tracker
                                 // produces one rectangle. Multiple rectangles require opting into region clipping.
@@ -416,6 +418,9 @@ namespace Avalonia.Rendering.Composition.Server
                 VisitedVisuals = 0;
             }
         }
+
+        private bool CoversSurface(ReadOnlySpan<PixelRect> rects) =>
+            rects.Length == 1 && rects[0].Contains(new PixelRect(PixelSize));
 
         void RenderRootToContextWithClip(IDrawingContextImpl context, ServerCompositionVisual root)
         {
