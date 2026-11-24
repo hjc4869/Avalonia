@@ -895,13 +895,21 @@ namespace Avalonia.Controls
 
             var availableSize = finalSize.Deflate(padding);
 
-            // Dispose the TextLayout but preserve the TextRunCache so shaped runs are reused.
-            DisposeTextLayout();
-            _constraint = availableSize;
+            // A layout formatted for this constraint stays current when only the position changed.
+            if (_textLayout is null || _constraint != availableSize)
+            {
+                // Dispose the TextLayout but preserve the TextRunCache so shaped runs are reused.
+                DisposeTextLayout();
+                _constraint = availableSize;
+            }
 
             // The arranged width can differ from the measured one, and the lines wrap around the
             // embedded controls at the size they have for this width.
-            MeasureEmbeddedControls(availableSize);
+            if (MeasureEmbeddedControls(availableSize))
+            {
+                // A kept layout snapshots the sizes the controls had before they were measured again.
+                DisposeTextLayout();
+            }
 
             //This implicitly recreated the TextLayout with a new constraint.
             var textLayout = TextLayout;
