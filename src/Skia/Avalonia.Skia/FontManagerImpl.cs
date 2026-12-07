@@ -17,7 +17,16 @@ namespace Avalonia.Skia
 {
     internal class FontManagerImpl : IFontManagerImpl
     {
-        private SKFontManager _skFontManager = SKFontManager.Default;
+        private SKFontManager _skFontManager;
+
+        public FontManagerImpl() : this(SKFontManager.Default)
+        {
+        }
+
+        internal FontManagerImpl(SKFontManager skFontManager)
+        {
+            _skFontManager = skFontManager;
+        }
 
         public string GetDefaultFontFamilyName()
         {
@@ -103,7 +112,7 @@ namespace Avalonia.Skia
 
             var fontStyle = new SKFontStyle((SKFontStyleWeight)weight, (SKFontStyleWidth)stretch, style.ToSkia());
 
-            var skTypeface = _skFontManager.MatchFamily(familyName, fontStyle);
+            var skTypeface = MatchFamily(familyName, fontStyle);
 
             if (skTypeface is null)
             {
@@ -111,6 +120,32 @@ namespace Avalonia.Skia
             }
 
             return TryCreateMatchedTypeface(skTypeface, style, weight, stretch, out platformTypeface);
+        }
+
+        /// <summary>
+        /// Matches a face of a family to a style, among the faces that name the family when the
+        /// platform finds none.
+        /// </summary>
+        /// <remarks>
+        /// fontconfig scores a request against every installed face, and Skia drops the best match
+        /// when it is of another family instead of trying the next best. A face that names no family
+        /// wins every request, since fontconfig has no family to score it on, so a single one, such as
+        /// a WOFF2 file listed by a fontconfig cache that could not read its names, leaves every
+        /// family without a match, the default family included. The faces that name the family are
+        /// found by their own family names, so such a face is never among them.
+        /// </remarks>
+        private SKTypeface? MatchFamily(string familyName, SKFontStyle fontStyle)
+        {
+            var skTypeface = _skFontManager.MatchFamily(familyName, fontStyle);
+
+            if (skTypeface is not null)
+            {
+                return skTypeface;
+            }
+
+            using var familyFaces = _skFontManager.GetFontStyles(familyName);
+
+            return familyFaces.Count > 0 ? familyFaces.CreateTypeface(fontStyle) : null;
         }
 
         /// <summary>
@@ -166,7 +201,7 @@ namespace Avalonia.Skia
                 return typeface;
             }
 
-            var designed = _skFontManager.MatchFamily(skTypeface.FamilyName, designedStyle);
+            var designed = MatchFamily(skTypeface.FamilyName, designedStyle);
 
             // SkiaSharp hands out the same wrapper for a native typeface it already wraps.
             if (designed is null || ReferenceEquals(designed, skTypeface))

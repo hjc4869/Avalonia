@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
@@ -201,6 +203,131 @@ namespace Avalonia.Skia.UnitTests.Media
                 // A system font collection skips the face when no glyph typeface can read its cmap.
                 Assert.Null(GlyphTypeface.TryCreate(typeface));
             }
+        }
+
+        [LinuxFact("Only fontconfig matches a family request against every installed face.")]
+        public void Should_Match_A_Face_Of_An_Installed_Family_When_The_Platform_Matches_Another_Family()
+        {
+            using (UnitTestApplication.Start(TestServices.MockPlatformRenderInterface))
+            {
+                // A face that names no family wins every fontconfig match and Skia drops it, but SkiaSharp
+                // also hangs listing the family names of such a face. Preferring a face of another family
+                // for every request leaves Skia without a match the same way.
+                using var fontconfig = new FontconfigFixture([NotoMonoUri, ArefRegularUri], ArefRegularUri);
+                using var skFontManager = fontconfig.CreateFontManager();
+
+                Assert.Null(skFontManager.MatchFamily("Noto Mono", SKFontStyle.Normal));
+
+                var fontManager = new FontManagerImpl(skFontManager);
+
+                Assert.True(fontManager.TryCreateGlyphTypeface("Noto Mono", FontStyle.Normal, FontWeight.Normal,
+                    FontStretch.Normal, out var typeface));
+
+                var glyphTypeface = GlyphTypeface.TryCreate(typeface);
+
+                Assert.NotNull(glyphTypeface);
+                Assert.Equal("Noto Mono", glyphTypeface.FamilyName);
+
+                // The glyph typeface owns the platform typeface.
+                glyphTypeface.Dispose();
+
+                Assert.False(fontManager.TryCreateGlyphTypeface("Consolas", FontStyle.Normal, FontWeight.Normal,
+                    FontStretch.Normal, out _));
+            }
+        }
+
+        /// <summary>
+        /// A fontconfig configuration of its own that lists only the given fonts and prefers one of them
+        /// for every request.
+        /// </summary>
+        private sealed class FontconfigFixture : IDisposable
+        {
+            private const string ConfigFileVariable = "FONTCONFIG_FILE";
+
+            private readonly string _directory;
+            private readonly string _configFile;
+
+            public FontconfigFixture(string[] fontUris, string preferredFontUri)
+            {
+                _directory = Directory.CreateTempSubdirectory("avalonia-fontconfig-").FullName;
+
+                var fontDirectory = Directory.CreateDirectory(Path.Combine(_directory, "fonts")).FullName;
+                var assetLoader = AvaloniaLocator.Current.GetRequiredService<IAssetLoader>();
+                var preferredFont = "";
+
+                for (var i = 0; i < fontUris.Length; i++)
+                {
+                    var fontUri = fontUris[i];
+                    var path = Path.Combine(fontDirectory, $"font{i}.ttf");
+
+                    using (var source = assetLoader.Open(new Uri(fontUri, UriKind.Absolute)))
+                    using (var target = File.Create(path))
+                    {
+                        source.CopyTo(target);
+                    }
+
+                    if (fontUri == preferredFontUri)
+                    {
+                        preferredFont = path;
+                    }
+                }
+
+                _configFile = Path.Combine(_directory, "fonts.conf");
+
+                File.WriteAllText(_configFile,
+                    $"""
+                     <?xml version="1.0"?>
+                     <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+                     <fontconfig>
+                       <dir>{fontDirectory}</dir>
+                       <cachedir>{Path.Combine(_directory, "cache")}</cachedir>
+                       <match target="pattern">
+                         <edit name="file" mode="assign"><string>{preferredFont}</string></edit>
+                       </match>
+                     </fontconfig>
+                     """);
+            }
+
+            /// <summary>
+            /// Creates a font manager that loads this configuration.
+            /// </summary>
+            /// <remarks>
+            /// fontconfig reads the configuration file from the native environment, which the managed
+            /// environment does not write to.
+            /// </remarks>
+            public SKFontManager CreateFontManager()
+            {
+                var previous = Marshal.PtrToStringUTF8(getenv(ConfigFileVariable));
+
+                setenv(ConfigFileVariable, _configFile, 1);
+
+                try
+                {
+                    return SKFontManager.CreateDefault();
+                }
+                finally
+                {
+                    if (previous is null)
+                    {
+                        unsetenv(ConfigFileVariable);
+                    }
+                    else
+                    {
+                        setenv(ConfigFileVariable, previous, 1);
+                    }
+                }
+            }
+
+            public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+            [DllImport("libc")]
+            private static extern IntPtr getenv(string name);
+
+            [DllImport("libc")]
+            private static extern int setenv(string name, string value, int overwrite);
+
+            [DllImport("libc")]
+            private static extern int unsetenv(string name);
         }
 
         private const string Type1Uri =
