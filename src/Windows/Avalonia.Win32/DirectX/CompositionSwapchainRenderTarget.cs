@@ -58,7 +58,6 @@ internal sealed class CompositionSwapchainSurface : IDirect3D11TexturePlatformSu
 /// </remarks>
 internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRenderTarget, IDirect3D11TextureRenderTarget2
 {
-    private const int BufferCount = 2;
     private const uint DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT = 0x00000040U;
     // The compositor takes a queued frame at the start of each of its own frames, so a slot that
     // stays taken this long means it has stopped consuming them.
@@ -74,6 +73,8 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
     private readonly IDXGIDevice _dxgiDevice;
     private readonly IDXGIFactory2 _dxgiFactory;
     private readonly uint _maxFrameLatency;
+    // One buffer per queued frame plus the one on screen, so a full queue does not wait for a buffer.
+    private readonly uint _bufferCount;
     private IDXGISwapChain1? _swapChain;
     private uint _swapChainFlags;
     private IntPtr _swapChain2;
@@ -87,7 +88,7 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
     private bool _lost;
     // The contents of each back buffer, in the order DXGI hands them out. Sequential flip buffers rotate
     // on every present, so the current back buffer is the one after the last presented buffer.
-    private readonly SwapchainBuffer?[] _buffers = new SwapchainBuffer?[BufferCount];
+    private readonly SwapchainBuffer?[] _buffers;
     private int _backBufferIndex;
 
     [DllImport("kernel32", ExactSpelling = true)]
@@ -100,6 +101,8 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
         _host = host;
         // DXGI accepts 1 to 16.
         _maxFrameLatency = (uint)Math.Clamp(maxFrameLatency, 1, 16);
+        _bufferCount = Math.Max(2, _maxFrameLatency + 1);
+        _buffers = new SwapchainBuffer?[_bufferCount];
         ColorFormat = Win32SurfaceColorFormat.Negotiated(context);
 
         try
@@ -177,7 +180,7 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
             Format = Format,
             SampleDesc = { Count = 1, Quality = 0 },
             BufferUsage = DxgiRenderTarget.DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            BufferCount = BufferCount,
+            BufferCount = _bufferCount,
             Scaling = DXGI_SCALING.DXGI_SCALING_STRETCH,
             // Sequential buffers keep their contents after presenting, which partial presentation relies on.
             SwapEffect = DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
@@ -317,7 +320,7 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
                 {
                     // Every back buffer reference, including the texture wrapper, has to be released first
                     ReleaseBackBuffer();
-                    _swapChain.ResizeBuffers(BufferCount, (uint)size.Width, (uint)size.Height, Format,
+                    _swapChain.ResizeBuffers(_bufferCount, (uint)size.Width, (uint)size.Height, Format,
                         _swapChainFlags);
                     _size = size;
                 }
@@ -365,7 +368,7 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
         else if (!trackContents)
             InvalidateBuffers();
         else
-            _backBufferIndex = (_backBufferIndex + 1) % BufferCount;
+            _backBufferIndex = (_backBufferIndex + 1) % _buffers.Length;
     }
 
     private void OnDrawingFailed(SwapchainBuffer buffer)

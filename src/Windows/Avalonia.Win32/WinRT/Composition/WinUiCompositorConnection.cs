@@ -284,12 +284,13 @@ internal class WinUiCompositorConnection : IRenderTimer, Win32.IWindowsSurfaceFa
                 while (UnmanagedMethods.PeekMessage(out var msg, IntPtr.Zero, 0, 0, 1))
                     UnmanagedMethods.DispatchMessage(ref msg);
 
+                // Each render target holds the lock for its own changes, so windows created or closed
+                // elsewhere wait for one transaction rather than for the whole tick.
+                _tick?.Invoke(stopwatch.Elapsed);
+
+                // Visual tree changes made while rendering reach DWM through a commit.
                 lock (_shared.SyncRoot)
-                {
-                    _tick?.Invoke(stopwatch.Elapsed);
-                    // Visual tree changes made while rendering reach DWM through a commit.
                     commits.Add(_shared.Compositor5.RequestCommitAsync());
-                }
             }
             catch (Exception e)
             {
