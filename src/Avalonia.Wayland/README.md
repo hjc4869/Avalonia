@@ -193,6 +193,35 @@ parametric description with the default sRGB luminances puts the reference white
 `EGL_EXT_gl_colorspace_scrgb_linear`, so it is preferred and `create_windows_scrgb` is only a
 fallback.
 
+## Touchpad input
+
+Finger scrolling is reported with the phases of `RawMouseWheelEventArgs`, so `MouseDevice` raises
+`PointerTouchPadWheelGestureStarted` and `PointerTouchPadWheelGestureEnded` around its
+`PointerWheelChanged` events, and the deltas keep Avalonia's wheel units: one wheel unit corresponds
+to 50 DIPs in `ScrollContentPresenter`. `PointerWheelEventArgs.PlatformDeltaInfo` carries the raw
+surface-local distance in pixels. Mouse wheel events have no phase.
+
+The first finger axis event of a scroll starts the gesture. The final active axis's
+`wl_pointer.axis_stop` completes it with a zero delta, so controls can settle immediately on release.
+Stopping only one axis keeps the gesture active. Leaving the surface, starting a pinch or scrolling
+with another source cancels an active finger scroll.
+
+After finger release, Wayland generates frame-paced inertial wheel events (`IsInertial`) using the
+touchscreen scroll recognizer's velocity estimator, velocity limits, resistance, and stopping speed.
+They form a gesture of their own, which completes when the inertia stops. Estimation uses DIPs
+(50 per wheel unit), preserving the existing wheel-delta scale. A release more than 200 ms after the
+last movement does not start inertia. New scrolling, pointer movement, buttons, touch, pinch, surface
+leave, or surface disposal cancels the inertia; unhandled scrolling also cancels it. Mouse wheels and
+pinch translation do not generate inertia.
+
+Native pinch input uses `zwp_pointer_gestures_v1` versions 1 through 2. Each pointer owns a pinch
+listener, and gestures target the surface supplied by the begin event. A pinch starts and ends a
+wheel, a magnify and a rotate gesture together. The absolute protocol scale is converted into
+incremental `PointerTouchPadGestureMagnify` deltas: multiplying the current scale by `1 + Delta.Y`
+applies one update. Logical-center movement produces wheel events, and rotation produces
+`PointerTouchPadGestureRotate` deltas in clockwise degrees. Ending or cancelling a pinch completes or
+cancels its gestures and clears its target and scale state.
+
 ## Client-side title bars
 
 A left-button press or touch on an element with the `TitleBar` decoration role starts an

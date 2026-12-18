@@ -23,7 +23,10 @@ internal interface IWSurfaceEventSink
     void OnPointerLeave(uint serial);
     void OnPointerMotion(ulong timestamp, Point position, RawInputModifiers modifiers);
     void OnPointerButton(ulong timestamp, uint serial, RawPointerEventType type, RawInputModifiers modifiers, Point position, object? platformCookie);
-    void OnPointerAxis(ulong timestamp, Vector delta, PointerWheelPlatformDeltaInfo platformDeltaInfo, RawInputModifiers modifiers, Point position);
+    void OnPointerAxis(ulong timestamp, Vector delta, PointerWheelPlatformDeltaInfo platformDeltaInfo, RawInputModifiers modifiers, Point position,
+        RawPointerGesturePhase phase);
+    void OnPointerGesture(ulong timestamp, RawPointerEventType type, Vector delta, RawInputModifiers modifiers, Point position,
+        RawPointerGesturePhase phase);
 
     void OnTouchDown(ulong timestamp, int touchId, Point position, object? platformCookie);
     void OnTouchMove(ulong timestamp, int touchId, Point position);
