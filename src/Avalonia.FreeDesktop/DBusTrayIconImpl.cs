@@ -1,7 +1,7 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Logging;
 using Avalonia.Platform;
@@ -11,39 +11,33 @@ using Avalonia.FreeDesktop.DBus;
 
 namespace Avalonia.FreeDesktop
 {
+    /// <summary>
+    /// Registers the item under the unique name of its own connection, so a sandbox needs no permission
+    /// to own a name. Hosts drop an item only when that name leaves the bus, so a hide closes the
+    /// connection and the next show opens a new one.
+    /// </summary>
     internal class DBusTrayIconImpl : ITrayIconImpl
     {
-        private static int s_trayIconInstanceId;
         public static readonly (int, int, byte[]) EmptyPixmap = (1, 1, [255, 0, 0, 0]);
 
-        private readonly DBusConnection? _connection;
-        private CancellationTokenSource? _watchCts;
-        private readonly StatusNotifierItemDbusObj? _statusNotifierItemDbusObj;
-        private StatusNotifierWatcher? _statusNotifierWatcher;
-        private (int, int, byte[]) _icon;
-
-        private string? _sysTrayServiceName;
-        // This task shows if the name request is in progress, complete, or failed.
-        private Task? _sysTrayServiceNameRequest;
-        // The bus keeps the name until the release is complete. A request before that fails.
-        private Task? _sysTrayServiceNameRelease;
+        private readonly TrayMenuExporter? _menuExporter;
+        private ItemConnection? _itemConnection;
+        private DBusConnection? _pendingConnection;
+        private (int, int, byte[]) _icon = EmptyPixmap;
         private string? _tooltipText;
         private bool _isDisposed;
-        private bool _itemExported;
-        private bool _serviceConnected;
         private bool _isVisible = true;
 
         public bool IsActive { get; private set; }
-        public INativeMenuExporter? MenuExporter { get; }
+        public INativeMenuExporter? MenuExporter => _menuExporter;
         public Action? OnClicked { get; set; }
         public Func<IWindowIconImpl?, uint[]>? IconConverterDelegate { get; set; }
 
         public DBusTrayIconImpl()
         {
-            using var restoreContext = AvaloniaSynchronizationContext.Ensure(DispatcherPriority.Input);
-            _connection = DBusHelper.TryCreateNewConnection();
+            var connection = DBusHelper.TryCreateNewConnection();
 
-            if (_connection is null)
+            if (connection is null)
             {
                 Logger.TryGet(LogEventLevel.Error, "DBUS")
                     ?.Log(this, "Unable to get a dbus connection for system tray icons.");
@@ -52,242 +46,51 @@ namespace Avalonia.FreeDesktop
             }
 
             IsActive = true;
-
-            var dbusMenuPath = DBusMenuExporter.GenerateDBusMenuObjPath;
-
-            MenuExporter = DBusMenuExporter.TryCreateDetachedNativeMenu(dbusMenuPath, _connection);
-
-            _statusNotifierItemDbusObj = new StatusNotifierItemDbusObj(_connection, dbusMenuPath);
-            _statusNotifierItemDbusObj.ActivationDelegate += () => OnClicked?.Invoke();
-
-            WatchAsync();
+            _menuExporter = new TrayMenuExporter();
+            _itemConnection = new ItemConnection(this, connection);
         }
 
-        private async void WatchAsync()
+        private async void ConnectAsync()
         {
+            DBusConnection? connection = null;
             try
             {
-                _watchCts = new CancellationTokenSource();
-                using var watcher = await _connection!.WatchNameOwnerAsync("org.kde.StatusNotifierWatcher");
-                var owner = watcher.GetCurrentOwner();
-                OnOwnerChanged(owner);
-                while (!_watchCts.IsCancellationRequested)
-                {
-                    if (owner is not null)
-                    {
-                        var ct = watcher.GetOwnerChangedCancellationToken(owner);
-                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _watchCts.Token);
-                        try
-                        {
-                            await Task.Delay(Timeout.Infinite, linked.Token);
-                        }
-                        catch (OperationCanceledException) when (!_watchCts.IsCancellationRequested)
-                        { }
-                    }
-                    else
-                    {
-                        try
-                        {
-                            await watcher.WaitForOwnerAsync(_watchCts.Token);
-                        }
-                        catch (OperationCanceledException) when (!_watchCts.IsCancellationRequested)
-                        { }
-                    }
-                    owner = watcher.GetCurrentOwner();
-                    OnOwnerChanged(owner);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // Dispose cancels this task.
+                connection = new DBusConnection(new DBusConnectionOptions(DBusAddress.Session!) { AutoConnect = false });
+                _pendingConnection = connection;
+                await connection.ConnectAsync();
             }
             catch (Exception e)
             {
-                // An exception that leaves this method ends the process.
-                if (!_isDisposed)
+                connection?.Dispose();
+                // A hide or Dispose closes the pending connection, which ends the connect.
+                if (connection is null || ReferenceEquals(_pendingConnection, connection))
+                {
+                    _pendingConnection = null;
                     Logger.TryGet(LogEventLevel.Error, "DBUS")
-                        ?.Log(this, "Interface 'org.kde.StatusNotifierWatcher' is unavailable.\n{Exception}", e);
-            }
-        }
+                        ?.Log(this, "Unable to connect to dbus for the system tray icon.\n{Exception}", e);
+                }
 
-        private void OnOwnerChanged(string? newOwner)
-        {
-            if (_isDisposed || _connection is null)
                 return;
-
-            if (newOwner is not null)
-            {
-                if (!_serviceConnected)
-                {
-                    _serviceConnected = true;
-                    _statusNotifierWatcher = new StatusNotifierWatcher(_connection, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher");
-                }
-
-                // A new watcher can take the name with no gap. It does not know the item, so register again.
-                if (_isVisible)
-                    CreateTrayIcon();
             }
-            else
+
+            if (!ReferenceEquals(_pendingConnection, connection))
             {
-                if (_serviceConnected)
-                {
-                    DestroyTrayIcon();
-                    _serviceConnected = false;
-                }
-
-                // Get the name before a watcher comes. A new watcher scans the bus, and it adds a second
-                // item if it finds the object before the connection owns the name.
-                if (_isVisible)
-                    CreateTrayIcon();
-            }
-        }
-
-        private async void CreateTrayIcon()
-        {
-            if (_connection is null || _isDisposed || _statusNotifierItemDbusObj is null)
+                connection.Dispose();
                 return;
-
-            Task? request = null;
-
-            try
-            {
-                while (_sysTrayServiceNameRelease is { } release)
-                {
-                    await release;
-                    if (ReferenceEquals(_sysTrayServiceNameRelease, release))
-                        _sysTrayServiceNameRelease = null;
-                    if (!ShouldOwnName)
-                        return;
-                }
-
-                if (_sysTrayServiceNameRequest is null)
-                {
-                    // Keep the name after a hide. A new id shows a new item to the host.
-                    if (_sysTrayServiceName is null)
-                    {
-#if NET5_0_OR_GREATER
-                        var pid = Environment.ProcessId;
-#else
-                        var pid = Process.GetCurrentProcess().Id;
-#endif
-                        var tid = s_trayIconInstanceId++;
-                        _sysTrayServiceName = FormattableString.Invariant($"org.kde.StatusNotifierItem-{pid}-{tid}");
-                    }
-
-                    _sysTrayServiceNameRequest = RequestTrayServiceNameAsync(_connection, _sysTrayServiceName);
-                }
-
-                request = _sysTrayServiceNameRequest;
-                await request;
-
-                // A hide while the bus answers queues the release after this line.
-                if (!ShouldShowTrayIcon || _statusNotifierWatcher is null || !ReferenceEquals(_sysTrayServiceNameRequest, request))
-                    return;
-
-                // A host that scans the bus adds a second item if the object is exported before the
-                // connection owns the name. Two calls can reach this line, and a second export throws.
-                if (!_itemExported)
-                {
-                    _connection.AddMethodHandler(_statusNotifierItemDbusObj);
-                    _itemExported = true;
-                }
-
-                if (_sysTrayServiceName is not { } name)
-                    return;
-
-                await _statusNotifierWatcher.RegisterStatusNotifierItemAsync(name);
-
-                if (!ShouldShowTrayIcon)
-                    return;
-
-                _statusNotifierItemDbusObj.SetTitleAndTooltip(_tooltipText);
-                _statusNotifierItemDbusObj.SetIcon(_icon);
             }
-            catch (Exception e)
-            {
-                // Clear only this request, and only if it did not complete. The next call then asks for
-                // the name again.
-                if (request is { IsCompletedSuccessfully: false } && ReferenceEquals(_sysTrayServiceNameRequest, request))
-                    _sysTrayServiceNameRequest = null;
 
-                if (!_isDisposed)
-                    Logger.TryGet(LogEventLevel.Error, "DBUS")
-                        ?.Log(this, "Unable to register the system tray icon.\n{Exception}", e);
-            }
-        }
-
-        private async Task RequestTrayServiceNameAsync(DBusConnection connection, string name)
-        {
-            try
-            {
-                await connection.RequestNameAsync(name);
-            }
-            catch
-            {
-                // Tmds.DBus keeps a refused name registered on the connection. Use a new name next time,
-                // also when a hide cleared this request.
-                if (_sysTrayServiceName == name)
-                    _sysTrayServiceName = null;
-                throw;
-            }
-        }
-
-        // CreateTrayIcon reads these conditions again after each await.
-        private bool ShouldOwnName => !_isDisposed && _isVisible;
-        private bool ShouldShowTrayIcon => ShouldOwnName && _serviceConnected;
-
-        private void DestroyTrayIcon()
-        {
-            if (_connection is null || _statusNotifierItemDbusObj is null || !_itemExported)
-                return;
-
-            _connection.RemoveMethodHandler(_statusNotifierItemDbusObj.Path);
-            _itemExported = false;
-        }
-
-        // A host removes the item when the name goes away. Keep the name when only the watcher stops.
-        private void ReleaseTrayServiceName()
-        {
-            if (_connection is null || _sysTrayServiceName is null || _sysTrayServiceNameRequest is not { } request)
-                return;
-
-            _sysTrayServiceNameRequest = null;
-            _sysTrayServiceNameRelease = ReleaseTrayServiceNameAsync(request, _connection, _sysTrayServiceName);
-        }
-
-        private async Task ReleaseTrayServiceNameAsync(Task request, DBusConnection connection, string name)
-        {
-            try
-            {
-                // Wait for the request. A release before the connection owns the name has no effect.
-                try
-                {
-                    await request;
-                }
-                catch
-                {
-                    // CreateTrayIcon logs this failure. There is no name to release.
-                    return;
-                }
-
-                await connection.ReleaseNameAsync(name);
-            }
-            catch (Exception e)
-            {
-                if (!_isDisposed)
-                    Logger.TryGet(LogEventLevel.Error, "DBUS")
-                        ?.Log(this, "Unable to release the system tray icon name.\n{Exception}", e);
-            }
+            _pendingConnection = null;
+            _itemConnection = new ItemConnection(this, connection);
         }
 
         public void Dispose()
         {
             IsActive = false;
-            DestroyTrayIcon();
-            ReleaseTrayServiceName();
-            (MenuExporter as IDisposable)?.Dispose();
-            _watchCts?.Cancel();
             _isDisposed = true;
+            _pendingConnection?.Dispose();
+            _pendingConnection = null;
+            _itemConnection?.Dispose();
+            _itemConnection = null;
         }
 
         public void SetIcon(IWindowIconImpl? icon)
@@ -297,7 +100,8 @@ namespace Avalonia.FreeDesktop
 
             if (icon is null)
             {
-                _statusNotifierItemDbusObj?.SetIcon(EmptyPixmap);
+                _icon = EmptyPixmap;
+                _itemConnection?.Item.SetIcon(_icon);
                 return;
             }
 
@@ -323,26 +127,35 @@ namespace Avalonia.FreeDesktop
             }
 
             _icon = (w, h, pixByteArray);
-            _statusNotifierItemDbusObj?.SetIcon(_icon);
+            _itemConnection?.Item.SetIcon(_icon);
         }
 
         public void SetIsVisible(bool visible)
         {
-            if (_isDisposed || visible == _isVisible)
+            if (!IsActive || visible == _isVisible)
                 return;
 
-            // CreateTrayIcon reads _isVisible. Set it first.
+            // Register reads _isVisible. Set it first.
             _isVisible = visible;
 
             if (visible)
             {
-                CreateTrayIcon();
+                if (_itemConnection is { } itemConnection)
+                    itemConnection.Register();
+                else if (_pendingConnection is null)
+                    ConnectAsync();
             }
             else
             {
-                DestroyTrayIcon();
-                // Release the name also when the watcher is away. A hidden icon must not own a name.
-                ReleaseTrayServiceName();
+                _pendingConnection?.Dispose();
+                _pendingConnection = null;
+
+                // A connection that never exported the item can keep it, since no host has seen it.
+                if (_itemConnection is { IsItemExported: true } itemConnection)
+                {
+                    _itemConnection = null;
+                    itemConnection.Dispose();
+                }
             }
         }
 
@@ -351,7 +164,161 @@ namespace Avalonia.FreeDesktop
             if (_isDisposed || text is null)
                 return;
             _tooltipText = text;
-            _statusNotifierItemDbusObj?.SetTitleAndTooltip(_tooltipText);
+            _itemConnection?.Item.SetTitleAndTooltip(_tooltipText);
+        }
+
+        /// <summary>
+        /// The item and its menu on one connection, registered again with each watcher that takes the name.
+        /// </summary>
+        private sealed class ItemConnection : IDisposable
+        {
+            private readonly DBusTrayIconImpl _owner;
+            private readonly DBusConnection _connection;
+            private readonly INativeMenuExporter _menu;
+            private readonly StatusNotifierWatcher _watcher;
+            private readonly CancellationTokenSource _watchCts = new();
+            private bool _watcherPresent;
+            private bool _disposed;
+
+            public ItemConnection(DBusTrayIconImpl owner, DBusConnection connection)
+            {
+                _owner = owner;
+                _connection = connection;
+
+                // The handlers and the watch continue on the context current when they are created.
+                using var restoreContext = AvaloniaSynchronizationContext.Ensure(DispatcherPriority.Input);
+                var dbusMenuPath = DBusMenuExporter.GenerateDBusMenuObjPath;
+                _menu = DBusMenuExporter.TryCreateDetachedNativeMenu(dbusMenuPath, connection);
+                Item = new StatusNotifierItemDbusObj(connection, dbusMenuPath);
+                Item.ActivationDelegate += () => owner.OnClicked?.Invoke();
+                Item.SetTitleAndTooltip(owner._tooltipText);
+                Item.SetIcon(owner._icon);
+                _watcher = new StatusNotifierWatcher(connection, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher");
+                owner._menuExporter!.Attach(_menu);
+                WatchAsync();
+            }
+
+            public StatusNotifierItemDbusObj Item { get; }
+
+            public bool IsItemExported { get; private set; }
+
+            private async void WatchAsync()
+            {
+                try
+                {
+                    using var watcher = await _connection.WatchNameOwnerAsync("org.kde.StatusNotifierWatcher");
+                    while (true)
+                    {
+                        var owner = watcher.GetCurrentOwner();
+                        _watcherPresent = owner is not null;
+                        if (owner is not null)
+                        {
+                            // A new watcher can take the name with no gap. It does not know the item, so register again.
+                            Register();
+                            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                                watcher.GetOwnerChangedCancellationToken(owner), _watchCts.Token);
+                            try
+                            {
+                                await Task.Delay(Timeout.Infinite, linked.Token);
+                            }
+                            catch (OperationCanceledException) when (!_watchCts.IsCancellationRequested)
+                            { }
+                        }
+                        else
+                        {
+                            try
+                            {
+                                await watcher.WaitForOwnerAsync(_watchCts.Token);
+                            }
+                            catch (OperationCanceledException) when (!_watchCts.IsCancellationRequested)
+                            { }
+                        }
+                    }
+                }
+                catch (Exception) when (_disposed)
+                {
+                    // Dispose cancels the watch and closes the connection.
+                }
+                catch (Exception e)
+                {
+                    // An exception that leaves this method ends the process.
+                    Logger.TryGet(LogEventLevel.Error, "DBUS")
+                        ?.Log(this, "Interface 'org.kde.StatusNotifierWatcher' is unavailable.\n{Exception}", e);
+                }
+            }
+
+            public async void Register()
+            {
+                if (_disposed || !_watcherPresent || !_owner._isVisible)
+                    return;
+
+                try
+                {
+                    // A host that scans the bus finds the item under the name it is registered with, so it
+                    // adds no second item.
+                    if (!IsItemExported)
+                    {
+                        _connection.AddMethodHandler(Item);
+                        IsItemExported = true;
+                    }
+
+                    await _watcher.RegisterStatusNotifierItemAsync(_connection.UniqueName!);
+
+                    if (_disposed)
+                        return;
+
+                    Item.SetTitleAndTooltip(_owner._tooltipText);
+                    Item.SetIcon(_owner._icon);
+                }
+                catch (Exception) when (_disposed)
+                {
+                    // A hide or Dispose closed the connection during the call.
+                }
+                catch (Exception e)
+                {
+                    Logger.TryGet(LogEventLevel.Error, "DBUS")
+                        ?.Log(this, "Unable to register the system tray icon.\n{Exception}", e);
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                    return;
+
+                _disposed = true;
+                _watchCts.Cancel();
+                _owner._menuExporter!.Detach(_menu);
+                (_menu as IDisposable)?.Dispose();
+                _connection.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Keeps the menu while no connection exports it and hands it to each new one.
+        /// </summary>
+        private sealed class TrayMenuExporter : INativeMenuExporter
+        {
+            private NativeMenu? _menu;
+            private INativeMenuExporter? _target;
+
+            public void SetNativeMenu(NativeMenu? menu)
+            {
+                _menu = menu;
+                _target?.SetNativeMenu(menu);
+            }
+
+            public void Attach(INativeMenuExporter target)
+            {
+                _target = target;
+                target.SetNativeMenu(_menu);
+            }
+
+            public void Detach(INativeMenuExporter target)
+            {
+                if (ReferenceEquals(_target, target))
+                    _target = null;
+            }
         }
     }
 

@@ -162,6 +162,13 @@ namespace Avalonia.FreeDesktop
                 if (_disposed)
                     return;
                 _disposed = true;
+                // The menu can outlive this exporter and its connection.
+                if (_menu is not null)
+                    ((INotifyCollectionChanged)_menu.Items).CollectionChanged -= OnMenuItemsChanged;
+                foreach (var i in _idsToItems.Values)
+                    i.PropertyChanged -= OnItemPropertyChanged;
+                foreach (var menu in _menus)
+                    ((INotifyCollectionChanged)menu.Items).CollectionChanged -= OnMenuItemsChanged;
                 // Fire and forget
                 _ = _registrar?.UnregisterWindowAsync(_windowId)?.ContinueWith(t =>
                 {
@@ -200,6 +207,8 @@ namespace Avalonia.FreeDesktop
             private void DoLayoutReset()
             {
                 _resetQueued = false;
+                if (_disposed)
+                    return;
                 foreach (var i in _idsToItems.Values)
                     i.PropertyChanged -= OnItemPropertyChanged;
                 foreach(var menu in _menus)
