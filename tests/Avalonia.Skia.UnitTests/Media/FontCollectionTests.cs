@@ -864,7 +864,10 @@ namespace Avalonia.Skia.UnitTests.Media
                 var source = ((SkiaTypeface)regular.PlatformTypeface).SKTypeface;
 
                 Assert.NotEqual(IntPtr.Zero, source.Handle);
-                Assert.True(source.ContainsGlyph('A'));
+
+                using var font = new SKFont(source);
+
+                Assert.True(font.ContainsGlyph('A'));
             }
         }
 
@@ -1264,8 +1267,9 @@ namespace Avalonia.Skia.UnitTests.Media
                 foreach (var uri in uris)
                 {
                     var skTypeface = LoadTypeface(uri);
+                    using var font = new SKFont(skTypeface);
 
-                    if (skTypeface.ContainsGlyph(codepoint))
+                    if (font.ContainsGlyph(codepoint))
                     {
                         platformTypeface = FontManagerImpl.CreatePlatformTypeface(skTypeface, fontStyle, fontWeight,
                             fontStretch);

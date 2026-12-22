@@ -78,6 +78,8 @@ namespace Avalonia.Direct2D1.RenderTests.Controls
                 }
             };
 
+            // The expected image has grayscale text.
+            TextOptions.SetTextRenderingMode(target, TextRenderingMode.Antialias);
             target.Styles.Add(new SimpleTheme());
             target.Styles.Add(FontStyle);
             await RenderToFile(target);

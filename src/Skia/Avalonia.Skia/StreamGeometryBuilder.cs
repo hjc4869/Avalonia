@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
 using SkiaSharp;
@@ -13,6 +14,9 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
     private Point _startPoint;
     private bool _isFigureBroken;
     private bool _built;
+    // The start point of the current figure while it has no segments.
+    private SKPoint? _emptyFigure;
+    private List<SKPoint>? _emptyFigures;
 
     public StreamGeometryBuilder(IGeometryImpl? source)
     {
@@ -25,6 +29,8 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
             case GeometryImpl geometry:
                 _strokePath = geometry.StrokePath.Clone() ?? CreateEmptyPath();
                 _fillPath = ReferenceEquals(geometry.StrokePath, geometry.FillPath) ? _strokePath : geometry.FillPath.Clone();
+                if (geometry.EmptyFigures is { } emptyFigures)
+                    _emptyFigures = new(emptyFigures);
                 break;
             default:
                 throw new ArgumentException("The geometry wasn't created by the Skia render interface.", nameof(source));
@@ -34,11 +40,37 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
     private SKPath Stroke
         => _strokePath;
 
+    /// <summary>
+    /// The stroke path, to add a segment to the current figure.
+    /// </summary>
+    private SKPath StrokeSegment
+    {
+        get
+        {
+            _emptyFigure = null;
+            return _strokePath;
+        }
+    }
+
     private SKPath Fill
         => _fillPath ??= new();
 
     private bool Duplicate
         => _isFilled && !ReferenceEquals(_fillPath, Stroke);
+
+    private void MoveStrokeTo(Point point)
+    {
+        CompleteEmptyFigure();
+        _emptyFigure = point.ToSKPoint();
+        Stroke.MoveTo(point.ToSKPoint());
+    }
+
+    private void CompleteEmptyFigure()
+    {
+        if (_emptyFigure is { } start)
+            (_emptyFigures ??= new()).Add(start);
+        _emptyFigure = null;
+    }
 
     private void EnsureSeparateFillPath()
     {
@@ -74,7 +106,8 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
             throw new InvalidOperationException("The geometry has already been built.");
 
         _built = true;
-        return new SimpleGeometryImpl(_strokePath, _fillPath);
+        CompleteEmptyFigure();
+        return new SimpleGeometryImpl(_strokePath, _fillPath, _emptyFigures);
     }
 
     /// <inheritdoc />
@@ -91,7 +124,7 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
         _isFilled = isFilled;
         _startPoint = startPoint;
         _isFigureBroken = false;
-        Stroke.MoveTo((float)startPoint.X, (float)startPoint.Y);
+        MoveStrokeTo(startPoint);
         if (Duplicate)
             Fill.MoveTo((float)startPoint.X, (float)startPoint.Y);
     }
@@ -103,7 +136,7 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
         {
             if (_isFigureBroken)
             {
-                Stroke.LineTo(_startPoint.ToSKPoint());
+                StrokeSegment.LineTo(_startPoint.ToSKPoint());
                 _isFigureBroken = false;
             }
             else
@@ -124,12 +157,12 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
     {
         if (isStroked)
         {
-            Stroke.LineTo((float)point.X, (float)point.Y);
+            StrokeSegment.LineTo((float)point.X, (float)point.Y);
         }
         else
         {
             BreakFigure();
-            Stroke.MoveTo((float)point.X, (float)point.Y);
+            MoveStrokeTo(point);
         }
 
         if (Duplicate)
@@ -146,7 +179,7 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
 
         if (isStroked)
         {
-            Stroke.ArcTo(
+            StrokeSegment.ArcTo(
                 (float)size.Width,
                 (float)size.Height,
                 (float)rotationAngle,
@@ -158,7 +191,7 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
         else
         {
             BreakFigure();
-            Stroke.MoveTo((float)point.X, (float)point.Y);
+            MoveStrokeTo(point);
         }
 
         if (Duplicate)
@@ -179,12 +212,12 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
     {
         if (isStroked)
         {
-            Stroke.CubicTo((float)point1.X, (float)point1.Y, (float)point2.X, (float)point2.Y, (float)point3.X, (float)point3.Y);
+            StrokeSegment.CubicTo((float)point1.X, (float)point1.Y, (float)point2.X, (float)point2.Y, (float)point3.X, (float)point3.Y);
         }
         else
         {
             BreakFigure();
-            Stroke.MoveTo((float)point3.X, (float)point3.Y);
+            MoveStrokeTo(point3);
         }
 
         if (Duplicate)
@@ -196,12 +229,12 @@ internal sealed class StreamGeometryBuilder : IStreamGeometryBuilder
     {
         if (isStroked)
         {
-            Stroke.QuadTo((float)point1.X, (float)point1.Y, (float)point2.X, (float)point2.Y);
+            StrokeSegment.QuadTo((float)point1.X, (float)point1.Y, (float)point2.X, (float)point2.Y);
         }
         else
         {
             BreakFigure();
-            Stroke.MoveTo((float)point2.X, (float)point2.Y);
+            MoveStrokeTo(point2);
         }
 
         if (Duplicate)

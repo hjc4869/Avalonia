@@ -228,9 +228,36 @@ namespace Avalonia.Skia
         {
             SkiaTypeface.ReadTableDirectory(skTypeface, out _, out var hasFvar);
 
-            return CreatePlatformTypeface(skTypeface, skTypeface.FontStyle.Slant.ToAvalonia(),
+            var slant = GetMatchedSlant(skTypeface, hasFvar, style);
+
+            return CreatePlatformTypeface(skTypeface, slant.ToAvalonia(),
                 (FontWeight)skTypeface.FontWeight, (FontStretch)skTypeface.FontWidth,
-                GetPlatformSimulations(skTypeface, hasFvar), style, weight, stretch);
+                GetPlatformSimulations(skTypeface, slant, hasFvar), style, weight, stretch);
+        }
+
+        /// <summary>
+        /// Gets the slant of a typeface the platform matched to a style.
+        /// </summary>
+        /// <remarks>
+        /// DirectWrite answers a slanted request with a slanted face, which it slants itself when the
+        /// family has none. Skia takes the slant of a variable font from its slnt axis there, and
+        /// DirectWrite gives a font without that axis the value 0, so such a face reports upright.
+        /// </remarks>
+        private static SKFontStyleSlant GetMatchedSlant(SKTypeface skTypeface, bool hasFvar, FontStyle style)
+        {
+            var slant = skTypeface.FontStyle.Slant;
+
+            return slant == SKFontStyleSlant.Upright && style != FontStyle.Normal && hasFvar &&
+                   OperatingSystem.IsWindows() && !HasSlantAxis(skTypeface) ?
+                SKFontStyleSlant.Oblique :
+                slant;
+        }
+
+        private static bool HasSlantAxis(SKTypeface skTypeface)
+        {
+            return skTypeface.TryGetTableData(FvarTable.Tag, out var fvar) && fvar is not null &&
+                   FvarTable.TryLoadAxisTags(fvar, out var axisTags) &&
+                   (axisTags.Contains(s_slantAxisTag) || axisTags.Contains(s_italicAxisTag));
         }
 
         /// <param name="skTypeface">The typeface the platform matched.</param>
@@ -285,7 +312,8 @@ namespace Avalonia.Skia
         /// table, such as Apple Chancery, designed italic without the italic bit, so the comparison
         /// would report a simulation that is not there.
         /// </remarks>
-        private static FontSimulations GetPlatformSimulations(SKTypeface skTypeface, bool hasFvar)
+        private static FontSimulations GetPlatformSimulations(SKTypeface skTypeface, SKFontStyleSlant slant,
+            bool hasFvar)
         {
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() ||
                 OperatingSystem.IsTvOS())
@@ -293,7 +321,6 @@ namespace Avalonia.Skia
                 return FontSimulations.None;
             }
 
-            var slant = skTypeface.FontStyle.Slant;
             var hasSlantAxis = false;
 
             if (hasFvar)
@@ -304,9 +331,7 @@ namespace Avalonia.Skia
                     return FontSimulations.None;
                 }
 
-                hasSlantAxis = skTypeface.TryGetTableData(FvarTable.Tag, out var fvar) && fvar is not null &&
-                               FvarTable.TryLoadAxisTags(fvar, out var axisTags) &&
-                               (axisTags.Contains(s_slantAxisTag) || axisTags.Contains(s_italicAxisTag));
+                hasSlantAxis = HasSlantAxis(skTypeface);
 
                 if (hasSlantAxis)
                 {

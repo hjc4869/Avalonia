@@ -57,7 +57,7 @@ public class SkiaColorFormatTests
         var destinationColorSpace = s_scRgb.ToSkColorSpace(volume);
         using var destination = SKSurface.Create(new SKImageInfo(
             1, 1, SKColorType.RgbaF16, SKAlphaType.Premul, destinationColorSpace));
-        destination.Canvas.DrawImage(image, 0, 0);
+        destination.Canvas.DrawImage(image, 0, 0, SKSamplingOptions.Default);
 
         var pixels = new float[4];
         var readInfo = new SKImageInfo(

@@ -614,10 +614,20 @@ namespace Avalonia.Skia.UnitTests.Media
                     Assert.True(FontManager.Current.TryGetGlyphTypeface(
                         new Typeface("Bahnschrift", FontStyle.Italic, FontWeight.Normal), out var italic));
 
-                    Assert.Equal(SKFontStyleSlant.Oblique,
-                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.Slant);
                     Assert.Equal(FontSimulations.Oblique, italic.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.Oblique, italic.FontSimulations);
+
+                    // The typeface is already slanted, so drawing it must not slant it again.
+                    Assert.True(FontManager.Current.TryGetGlyphTypeface(
+                        new Typeface("Bahnschrift", FontStyle.Normal, FontWeight.Normal), out var upright));
+
+                    using var italicFont = ((SkiaTypeface)italic.PlatformTypeface).CreateSKFont(100);
+                    using var uprightFont = ((SkiaTypeface)upright.PlatformTypeface).CreateSKFont(100);
+                    using var italicStem = italicFont.GetGlyphPath(italicFont.GetGlyph('l'));
+                    using var uprightStem = uprightFont.GetGlyphPath(uprightFont.GetGlyph('l'));
+
+                    Assert.Equal(0, italicFont.SkewX);
+                    Assert.True(italicStem.Bounds.Width > uprightStem.Bounds.Width + 10);
                 }
             }
         }

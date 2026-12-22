@@ -9,6 +9,9 @@ namespace Avalonia.Skia.Vulkan;
 
 internal class VulkanSkiaGpu : ISkiaGpu
 {
+    // VK_API_VERSION_1_1
+    private const uint VulkanApiVersion11 = (1u << 22) | (1u << 12);
+
     private readonly VulkanSkiaExternalObjectsFeature? _externalObjects;
     public IVulkanPlatformGraphicsContext Vulkan { get; private set; }
     public GRContext GrContext { get; private set; }
@@ -45,6 +48,9 @@ internal class VulkanSkiaGpu : ISkiaGpu
                 VkDevice = device.Handle,
                 VkQueue = device.MainQueueHandle,
                 GraphicsQueueIndex = device.GraphicsQueueFamilyIndex,
+                // Skia needs Vulkan 1.1, which instances are created with by default. It would otherwise look
+                // for the functions of the newest version the loader supports.
+                MaxAPIVersion = VulkanApiVersion11,
                 GetProcedureAddress = GetProcAddressWrapper
             };
 

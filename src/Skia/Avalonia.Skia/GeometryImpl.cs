@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -33,6 +34,12 @@ namespace Avalonia.Skia
             }
         }
 
+        /// <summary>
+        /// Start points of the figures without segments, or null if there are none. They define the bounds of a
+        /// geometry along with its other figures, but Skia leaves them out of its paths.
+        /// </summary>
+        internal virtual IReadOnlyList<SKPoint>? EmptyFigures => null;
+
         public abstract SKPath? StrokePath { get; }
         public abstract SKPath? FillPath { get; }
 
@@ -43,6 +50,30 @@ namespace Avalonia.Skia
             // cache before rendering and hit testing share the path.
             _ = path?.Bounds;
             return path;
+        }
+
+        /// <summary>
+        /// Gets the bounds of the path along with the figures it can't represent.
+        /// </summary>
+        protected static Rect GetBounds(SKPath? path, IReadOnlyList<SKPoint>? emptyFigures)
+        {
+            if (emptyFigures is not { Count: > 0 })
+                return path?.TightBounds.ToAvaloniaRect() ?? default;
+
+            // Skia reports a position even for a path without segments.
+            var first = emptyFigures[0];
+            var bounds = path is null || path.SegmentMasks == 0
+                ? new SKRect(first.X, first.Y, first.X, first.Y)
+                : path.TightBounds;
+            foreach (var point in emptyFigures)
+            {
+                bounds.Left = Math.Min(bounds.Left, point.X);
+                bounds.Top = Math.Min(bounds.Top, point.Y);
+                bounds.Right = Math.Max(bounds.Right, point.X);
+                bounds.Bottom = Math.Max(bounds.Bottom, point.Y);
+            }
+
+            return bounds.ToAvaloniaRect();
         }
 
         /// <inheritdoc />
@@ -88,7 +119,7 @@ namespace Avalonia.Skia
             lock (_lock)
             {
                 _pathCache.UpdateIfNeeded(StrokePath, pen);
-                var bounds = _pathCache.RenderBounds;
+                var bounds = _pathCache.RenderBounds ?? GetBounds(StrokePath, EmptyFigures);
                 if (StrokePath != FillPath && FillPath != null)
                     bounds = bounds.Union(FillPath.TightBounds.ToAvaloniaRect());
                 return bounds;
@@ -204,7 +235,10 @@ namespace Avalonia.Skia
             private Rect? _renderBounds;
             private static readonly SKPath s_emptyPath = new();
 
-            public Rect RenderBounds => _renderBounds ??= (_path ?? _cachedFor ?? s_emptyPath).TightBounds.ToAvaloniaRect();
+            /// <summary>
+            /// The bounds of the stroked path, or null if the pen doesn't draw a stroke.
+            /// </summary>
+            public Rect? RenderBounds => _renderBounds ??= _path?.TightBounds.ToAvaloniaRect();
             public SKPath ExpandedPath => _path ?? s_emptyPath;
 
             public void UpdateIfNeeded(SKPath? strokePath, IPen? pen)

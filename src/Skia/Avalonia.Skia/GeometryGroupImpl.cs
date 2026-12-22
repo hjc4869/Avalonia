@@ -20,6 +20,7 @@ namespace Avalonia.Skia
                 FillType = fillType
             };
             
+            List<SKPoint>? emptyFigures = null;
             bool requiresFillPass = false;
             for (var i = 0; i < count; ++i)
             {
@@ -29,6 +30,8 @@ namespace Avalonia.Skia
                         stroke.AddPath(geo.StrokePath);
                     if (!ReferenceEquals(geo.StrokePath, geo.FillPath))
                         requiresFillPass = true;
+                    if (geo.EmptyFigures is { } childEmptyFigures)
+                        (emptyFigures ??= new()).AddRange(childEmptyFigures);
                 }
             }
             
@@ -52,9 +55,11 @@ namespace Avalonia.Skia
             else
                 FillPath = stroke;
 
-            Bounds = stroke.TightBounds.ToAvaloniaRect();
+            EmptyFigures = emptyFigures;
+            Bounds = GetBounds(stroke, emptyFigures);
         }
 
+        internal override IReadOnlyList<SKPoint>? EmptyFigures { get; }
         public override Rect Bounds { get; }
         public override SKPath StrokePath { get; }
         public override SKPath FillPath { get; }
