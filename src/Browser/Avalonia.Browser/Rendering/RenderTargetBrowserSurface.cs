@@ -47,6 +47,8 @@ internal class RenderTargetBrowserSurface : BrowserSurface
     private RenderTargetBrowserSurface(JSObject jsSurface, InitParams init) : base(jsSurface, init.Compositor)
     {
         _graphics = init.Graphics;
+        _graphics.RedrawRequested += () => Threading.Dispatcher.UIThread.Post(() =>
+            Compositor.InvokeServerJobAsync(Compositor.Server.InvalidateAllCompositionTargets));
         base.Initialize();
     }
 
@@ -71,18 +73,23 @@ internal class RenderTargetBrowserSurface : BrowserSurface
                 if (_target is null)
                 {
                     _target = BrowserRenderTarget.GetRenderTarget(_targetId, () => CanvasSize,
-                        () => _colorVolume?.PreferredColorVolume);
+                        () => _colorVolume?.PreferredColorVolume, () => RedrawRequested?.Invoke());
                     if (_target is { } target)
-                        Threading.Dispatcher.UIThread.Post(() => _reportHdr(target is BrowserWebGlRenderTarget { IsHdr: true }));
+                        Threading.Dispatcher.UIThread.Post(() => _reportHdr(target.IsHdr));
                 }
                 return _target;
             }
         }
 
-        public bool IsReady => Target != null && CanvasSize.Size != default;
+        public bool IsReady => Target is { IsReady: true } && CanvasSize.Size != default;
         public bool UsesContexts => Target!.PlatformGraphicsContext != null;
         public bool UsesSharedContext => UsesContexts;
         public (PixelSize Size, double Scaling) CanvasSize { get; set; }
+
+        /// <summary>
+        /// Raised on the render thread when the canvas lost its contents.
+        /// </summary>
+        public event Action? RedrawRequested;
 
         public IPlatformGraphicsContext CreateContext() => throw new NotSupportedException();
 

@@ -14,6 +14,7 @@ import { WebRenderTargetRegistry } from "./avalonia/rendering/webRenderTargetReg
 import { WebRenderTarget } from "./avalonia/rendering/webRenderTarget";
 import { SoftwareRenderTarget } from "./avalonia/rendering/softwareRenderTarget";
 import { WebGlRenderTarget } from "./avalonia/rendering/webGlRenderTarget";
+import { WebGpuRenderTarget } from "./avalonia/rendering/webGpuRenderTarget";
 import { ScreenHelper } from "./avalonia/screens";
 
 function getModuleUrl(): string {
@@ -49,6 +50,7 @@ export {
     WebRenderTargetRegistry,
     SoftwareRenderTarget,
     WebGlRenderTarget,
+    WebGpuRenderTarget,
     registerServiceWorker,
     getModuleUrl,
     resolveModuleUrl

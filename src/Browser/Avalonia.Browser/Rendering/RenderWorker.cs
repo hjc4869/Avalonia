@@ -20,7 +20,7 @@ internal partial class RenderWorker
     // The worker task needs to be rooted otherwise the web worker will exit.
     private static Task? s_workerTask;
     
-    public static Task InitializeAsync()
+    public static Task InitializeAsync(bool initializeWebGpu)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         s_workerTask = JSWebWorkerRunAsync(null, async () =>
@@ -28,6 +28,8 @@ internal partial class RenderWorker
             try
             {
                 await AvaloniaModule.ImportMainToWorkerContext();
+                if (initializeWebGpu)
+                    await BrowserWebGpuRenderTarget.InitializeAsync();
                 InitializeRenderTargets();
                 WorkerThreadId = pthread_self();
                 BrowserSharedRenderLoop.RenderTimer.StartOnThisThread();

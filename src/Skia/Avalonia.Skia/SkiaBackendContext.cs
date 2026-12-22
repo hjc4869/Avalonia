@@ -31,6 +31,7 @@ internal class SkiaContext : IPlatformRenderInterfaceContext
             using (var gr = gpu.TryGetGrContext())
             {
                 var renderTargetSize = gr?.Value.MaxRenderTargetSize;
+                renderTargetSize ??= gpu.GraphiteRecorder?.MaxTextureSize;
                 if (renderTargetSize.HasValue)
                     MaxOffscreenRenderTargetPixelSize =
                         new PixelSize(renderTargetSize.Value, renderTargetSize.Value);

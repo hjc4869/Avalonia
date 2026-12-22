@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Platform;
 using Avalonia.Utilities;
 
@@ -48,7 +49,7 @@ internal partial class ServerCompositor
             return _renderInterfaceFeatureCache ??= RenderInterface.Value.PublicFeatures;
     }
 
-    public IBitmapImpl CreateCompositionVisualSnapshot(ServerCompositionVisual visual,
+    public Task<IBitmapImpl> CreateCompositionVisualSnapshot(ServerCompositionVisual visual,
         double scaling, bool renderChildren)
     {
         using (RenderInterface.EnsureCurrent())
@@ -70,12 +71,12 @@ internal partial class ServerCompositor
 
                 if (target is IDrawingContextLayerWithRenderContextAffinityImpl affined
                     && affined.HasRenderContextAffinity)
-                    return affined.CreateNonAffinedSnapshot();
+                    return affined.CreateNonAffinedSnapshotAsync();
                 
                 // We are returning the original target, so prevent it from being disposed
                 var rv = target;
                 target = null;
-                return rv;
+                return Task.FromResult<IBitmapImpl>(rv);
             }
             finally
             {

@@ -40,6 +40,32 @@ namespace Avalonia.Skia
         /// </summary>
         /// <returns>A <see cref="GRContext"/>.</returns>
         IScopedResource<GRContext>? TryGetGrContext();
+
+        /// <summary>
+        /// Gets the recorder that Skia Graphite surfaces and textures belong to, or null for GPU backends
+        /// drawing through a <see cref="GRContext"/>.
+        /// </summary>
+        SKGraphiteRecorder? GraphiteRecorder => null;
+
+        /// <summary>
+        /// Creates an offscreen surface with the given format, or returns null to create it from the
+        /// <see cref="GRContext"/>.
+        /// </summary>
+        SKSurface? TryCreateOffscreenSurface(SKImageInfo info) => null;
+
+        /// <summary>
+        /// Submits pending Graphite recordings, so that commands issued by others run after them.
+        /// </summary>
+        void Flush()
+        {
+        }
+
+        /// <summary>
+        /// Copies an area of a Graphite surface into a raster image of the same size, passing null when that
+        /// fails. The callback runs some time later, since browsers can't wait for the GPU.
+        /// </summary>
+        void RequestReadPixels(SKSurface surface, SKImageInfo info, SKRectI source, Action<SKImage?> completed) =>
+            throw new NotSupportedException();
     }
     
     public interface ISkiaSurface : IDisposable

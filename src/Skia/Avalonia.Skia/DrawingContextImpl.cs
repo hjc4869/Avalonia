@@ -37,6 +37,8 @@ namespace Avalonia.Skia
         private GRContext? _grContext;
         public GRContext? GrContext => _grContext;
         private readonly ISkiaGpu? _gpu;
+        // Skia contexts and recorders are not thread safe.
+        private readonly object? _gpuLock;
         private readonly PlatformSurfaceColorFormat _colorFormat;
         public PlatformSurfaceColorFormat ColorFormat => _colorFormat;
         private readonly PlatformSurfaceColorVolume? _preferredColorVolume;
@@ -151,6 +153,7 @@ namespace Avalonia.Skia
                 // GrContext is accessible during the lease since one might want to wrap native resources
                 // Into Skia ones
                 public GRContext? GrContext => _context.GrContext;
+                public SKGraphiteRecorder? GraphiteRecorder => _context._gpu?.GraphiteRecorder;
                 public SKSurface? SkSurface => CheckLease(_context.Surface);
                 public double CurrentOpacity => CheckLease(_context._currentOpacity);
                 public PlatformSurfaceColorFormat ColorFormat => _context._colorFormat;
@@ -158,6 +161,18 @@ namespace Avalonia.Skia
                     _context._colorFormat.ToSkColorSpace(_context._preferredColorVolume);
                 public PlatformSurfaceColorVolume? PreferredColorVolume => _context._preferredColorVolume;
 
+                public void RequestReadPixels(SKSurface surface, SKImageInfo info, SKRectI source,
+                    Action<SKImage?> completed)
+                {
+                    CheckLease();
+                    if (source.Width != info.Width || source.Height != info.Height)
+                        throw new ArgumentException("The image and the source area must have the same size", nameof(info));
+
+                    if (_context._gpu is { GraphiteRecorder: not null } gpu)
+                        gpu.RequestReadPixels(surface, info, source, completed);
+                    else
+                        completed(SkiaPixelReader.TryRead(surface, info, source));
+                }
 
                 public void Dispose()
                 {
@@ -177,6 +192,7 @@ namespace Avalonia.Skia
                     {
                         _parent = parent;
                         _parent.GrContext?.Flush();
+                        _parent._context._gpu?.Flush();
                         Context = context;
                         _parent._leased = true;
                     }
@@ -217,8 +233,9 @@ namespace Avalonia.Skia
             _gpu = createInfo.Gpu;
             _colorFormat = createInfo.ColorFormat;
             _preferredColorVolume = createInfo.PreferredColorVolume;
-            if (_grContext != null)
-                Monitor.Enter(_grContext);
+            _gpuLock = _grContext ?? (object?)_gpu?.GraphiteRecorder;
+            if (_gpuLock != null)
+                Monitor.Enter(_gpuLock);
             Surface = createInfo.Surface;
 
             _session = createInfo.CurrentSession;
@@ -841,9 +858,9 @@ namespace Avalonia.Skia
                 SKPaintCache.Shared.ReturnReset(_fillPaint);
                 SKPaintCache.Shared.ReturnReset(_boxShadowPaint);
 
-                if (_grContext != null)
+                if (_gpuLock != null)
                 {
-                    Monitor.Exit(_grContext);
+                    Monitor.Exit(_gpuLock);
                     _grContext = null;
                 }
 

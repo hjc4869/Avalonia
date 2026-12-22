@@ -17,7 +17,7 @@ partial class BrowserWebGlRenderTarget : BrowserRenderTarget, IGlPlatformSurface
     private readonly Func<PlatformSurfaceColorVolume?> _colorVolumeGetter;
     private readonly GLInfo _glInfo;
     private readonly PlatformSurfaceColorFormat _colorFormat;
-    public bool IsHdr => _colorFormat.IsExtendedRange;
+    public override bool IsHdr => _colorFormat.IsExtendedRange;
     public IGlContext GlContext { get; }
 
     public BrowserWebGlRenderTarget(JSObject js, Func<(PixelSize, double)> sizeGetter,

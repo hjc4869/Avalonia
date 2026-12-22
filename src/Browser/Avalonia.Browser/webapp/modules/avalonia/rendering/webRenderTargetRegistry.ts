@@ -1,5 +1,6 @@
 import { BrowserRenderingMode } from "./renderingMode";
 import { WebGlRenderTarget } from "./webGlRenderTarget";
+import { WebGpuRenderTarget } from "./webGpuRenderTarget";
 import { WebRenderTarget } from "./webRenderTarget";
 import { SoftwareRenderTarget } from "./softwareRenderTarget";
 
@@ -69,6 +70,7 @@ export class WebRenderTargetRegistry {
         for (const mode of modes) {
             try {
                 if (mode === BrowserRenderingMode.Software2D) { return new SoftwareRenderTarget(canvas); }
+                if (mode === BrowserRenderingMode.WebGpu) { return new WebGpuRenderTarget(canvas, preferHdr); }
                 return new WebGlRenderTarget(canvas, mode, preferHdr);
             } catch (e) {
                 let message = "";

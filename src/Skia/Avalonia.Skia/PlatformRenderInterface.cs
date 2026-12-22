@@ -9,7 +9,9 @@ using Avalonia.OpenGL;
 using Avalonia.Platform;
 using Avalonia.Skia.Metal;
 using Avalonia.Skia.Vulkan;
+using Avalonia.Skia.WebGpu;
 using Avalonia.Vulkan;
+using Avalonia.WebGpu;
 using SkiaSharp;
 
 namespace Avalonia.Skia
@@ -42,6 +44,8 @@ namespace Avalonia.Skia
                 return new SkiaContext(new SkiaMetalGpu(metal, _maxResourceBytes, _useStencilBuffers));
             if (graphicsContext is IVulkanPlatformGraphicsContext vulkanContext)
                 return new SkiaContext(new VulkanSkiaGpu(vulkanContext, _maxResourceBytes, _useStencilBuffers));
+            if (graphicsContext is IWebGpuPlatformGraphicsContext webGpu)
+                return new SkiaContext(new WebGpuSkiaGpu(webGpu, _maxResourceBytes, _useStencilBuffers));
             throw new ArgumentException("Graphics context of type is not supported");
         }
 

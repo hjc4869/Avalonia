@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Reactive;
 using Avalonia.Platform;
@@ -20,6 +21,7 @@ namespace Avalonia.Skia
         private readonly bool _disableLcdRendering;
         private readonly GRContext? _grContext;
         private readonly ISkiaGpu? _gpu;
+        private readonly SKImageInfo _imageInfo;
         private readonly PlatformSurfaceColorFormat _colorFormat;
         private readonly PlatformSurfaceColorVolume? _preferredColorVolume;
 
@@ -59,6 +61,9 @@ namespace Avalonia.Skia
             _colorFormat = createInfo.ColorFormat;
             _preferredColorVolume = createInfo.PreferredColorVolume;
 
+            _imageInfo = MakeImageInfo(PixelSize.Width, PixelSize.Height, createInfo.Format, createInfo.ColorFormat,
+                createInfo.PreferredColorVolume);
+
             ISkiaSurface? surface = null;
 
             if (!createInfo.DisableManualFbo)
@@ -66,7 +71,7 @@ namespace Avalonia.Skia
 
             if (surface is null)
             {
-                if (CreateSurface(createInfo.GrContext, PixelSize.Width, PixelSize.Height, createInfo.Format,
+                if (CreateSurface(createInfo.GrContext, _gpu, PixelSize.Width, PixelSize.Height, createInfo.Format,
                     createInfo.ColorFormat, createInfo.PreferredColorVolume)
                     is { } skSurface)
                 {
@@ -91,6 +96,7 @@ namespace Avalonia.Skia
         /// <summary>
         /// Create backing Skia surface.
         /// </summary>
+        /// <param name="grContext">Context to create the surface with, if any.</param>
         /// <param name="gpu">GPU.</param>
         /// <param name="width">Width.</param>
         /// <param name="height">Height.</param>
@@ -98,12 +104,14 @@ namespace Avalonia.Skia
         /// <param name="colorFormat">Surface color format.</param>
         /// <param name="preferredColorVolume">Preferred color volume for the target surface.</param>
         /// <returns></returns>
-        private static SKSurface? CreateSurface(GRContext? gpu, int width, int height, PixelFormat? format,
+        private static SKSurface? CreateSurface(GRContext? grContext, ISkiaGpu? gpu, int width, int height, PixelFormat? format,
             PlatformSurfaceColorFormat colorFormat, PlatformSurfaceColorVolume? preferredColorVolume)
         {
             var imageInfo = MakeImageInfo(width, height, format, colorFormat, preferredColorVolume);
-            if (gpu != null)
-                return SKSurface.Create(gpu, false, imageInfo, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
+            if (gpu?.GraphiteRecorder != null)
+                return gpu.TryCreateOffscreenSurface(imageInfo);
+            if (grContext != null)
+                return SKSurface.Create(grContext, false, imageInfo, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
             return SKSurface.Create(imageInfo, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
         }
 
@@ -146,7 +154,7 @@ namespace Avalonia.Skia
         
         public void Save(Stream stream, BitmapEncoderOptions options)
         {
-            using var image = SnapshotImage();
+            using var image = _gpu?.GraphiteRecorder != null ? ReadPixels() : SnapshotImage();
 
             ImageSavingHelper.SaveImage(image, stream, options);
         }
@@ -269,13 +277,41 @@ namespace Avalonia.Skia
             public bool UseScaledDrawing;
         }
 
-        public bool HasRenderContextAffinity => _grContext != null;
+        /// <summary>
+        /// Copies a Graphite surface, which has no raster image conversion, into system memory.
+        /// </summary>
+        private SKImage ReadPixels()
+        {
+            SKImage? image = null;
+            _gpu!.RequestReadPixels(_surface.Surface, _imageInfo, _imageInfo.Rect, result => image = result);
+            return image ?? throw new NotSupportedException("The surface can't be read back synchronously");
+        }
+
+        public bool HasRenderContextAffinity => _grContext != null || _gpu?.GraphiteRecorder != null;
         public IBitmapImpl CreateNonAffinedSnapshot()
         {
             if (!HasRenderContextAffinity)
                 throw new InvalidOperationException();
+            if (_gpu?.GraphiteRecorder != null)
+                return new ImmutableBitmap(ReadPixels());
             using var image = SnapshotImage();
             return new ImmutableBitmap(image.ToRasterImage(true));
+        }
+
+        public Task<IBitmapImpl> CreateNonAffinedSnapshotAsync()
+        {
+            if (_gpu?.GraphiteRecorder == null)
+                return Task.FromResult(CreateNonAffinedSnapshot());
+
+            var completion = new TaskCompletionSource<IBitmapImpl>();
+            _gpu.RequestReadPixels(_surface.Surface, _imageInfo, _imageInfo.Rect, image =>
+            {
+                if (image != null)
+                    completion.TrySetResult(new ImmutableBitmap(image));
+                else
+                    completion.TrySetException(new InvalidOperationException("Unable to read back the surface"));
+            });
+            return completion.Task;
         }
     }
 }

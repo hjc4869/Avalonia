@@ -22,7 +22,7 @@ abstract partial class BrowserRenderTarget(JSObject js)
     private static partial void SetJsSize(JSObject target, int w, int h);
 
     public static BrowserRenderTarget? GetRenderTarget(int id, Func<(PixelSize, double)> sizeGetter,
-        Func<PlatformSurfaceColorVolume?> colorVolumeGetter)
+        Func<PlatformSurfaceColorVolume?> colorVolumeGetter, Action requestRedraw)
     {
         var js = GetJsRenderTarget(id);
         if (js == null)
@@ -30,12 +30,18 @@ abstract partial class BrowserRenderTarget(JSObject js)
         var type = js.GetPropertyAsString("renderTargetType");
         if (type == "webgl")
             return new BrowserWebGlRenderTarget(js, sizeGetter, colorVolumeGetter);
+        if (type == "webgpu")
+            return new BrowserWebGpuRenderTarget(js, sizeGetter, colorVolumeGetter, requestRedraw);
         if (type == "software")
             return new BrowserSoftwareRenderTarget(js, sizeGetter);
         throw new NotSupportedException(type);
     }
     
     public abstract IPlatformGraphicsContext? PlatformGraphicsContext { get; }
+
+    public virtual bool IsHdr => false;
+
+    public virtual bool IsReady => true;
 
     protected void UpdateSize(PixelSize size)
     {

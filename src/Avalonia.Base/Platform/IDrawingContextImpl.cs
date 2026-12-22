@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Utilities;
 using Avalonia.Metadata;
@@ -308,5 +309,11 @@ namespace Avalonia.Platform
     {
         bool HasRenderContextAffinity { get; }
         IBitmapImpl CreateNonAffinedSnapshot();
+
+        /// <summary>
+        /// Creates the snapshot without blocking the thread until the GPU finishes, which not every platform
+        /// supports. The layer can be disposed before the task completes.
+        /// </summary>
+        Task<IBitmapImpl> CreateNonAffinedSnapshotAsync() => Task.FromResult(CreateNonAffinedSnapshot());
     }
 }
