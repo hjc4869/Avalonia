@@ -8,7 +8,7 @@ namespace Avalonia.WebGpu;
 
 /// <summary>
 /// A WebGPU device used for rendering. Handles are the C API objects of the WebGPU implementation
-/// Skia is linked to, which is emdawnwebgpu in the browser. The context owns them.
+/// Skia is linked to: Dawn on native platforms, emdawnwebgpu in the browser. The context owns them.
 /// </summary>
 [Unstable, NotClientImplementable]
 public interface IWebGpuPlatformGraphicsContext : IPlatformGraphicsContext
@@ -21,6 +21,19 @@ public interface IWebGpuPlatformGraphicsContext : IPlatformGraphicsContext
 
     /// <summary>The <c>WGPUQueue</c> handle.</summary>
     IntPtr Queue { get; }
+
+    /// <summary>
+    /// Whether the calling thread can block until the GPU finishes its work. Browsers complete GPU work
+    /// from their event loop, so a blocking wait never returns there.
+    /// </summary>
+    [PrivateApi]
+    bool CanWaitForGpu { get; }
+
+    /// <summary>
+    /// Whether the device blends with two fragment outputs, which subpixel text antialiasing relies on.
+    /// </summary>
+    [PrivateApi]
+    bool SupportsDualSourceBlending { get; }
 
     /// <summary>
     /// Creates a render target for the first supported surface, or returns null when none is supported.
@@ -74,4 +87,16 @@ public interface IWebGpuPlatformSurfaceRenderingSession : IDisposable
 
     /// <summary>The color volume the platform preferred when the session began.</summary>
     PlatformSurfaceColorVolume? PreferredColorVolume => null;
+}
+
+/// <summary>
+/// Implemented by rendering backends that can draw with a WebGPU device.
+/// </summary>
+[PrivateApi]
+public interface IWebGpuRenderInterface
+{
+    /// <summary>
+    /// Whether the rendering backend was built with WebGPU support.
+    /// </summary>
+    bool IsWebGpuSupported { get; }
 }

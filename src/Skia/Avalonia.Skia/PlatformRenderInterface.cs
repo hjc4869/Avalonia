@@ -19,7 +19,7 @@ namespace Avalonia.Skia
     /// <summary>
     /// Skia platform render interface.
     /// </summary>
-    internal class PlatformRenderInterface : IPlatformRenderInterface
+    internal class PlatformRenderInterface : IPlatformRenderInterface, IWebGpuRenderInterface
     {
         private readonly long? _maxResourceBytes;
         private readonly bool? _useStencilBuffers;
@@ -48,6 +48,8 @@ namespace Avalonia.Skia
                 return new SkiaContext(new WebGpuSkiaGpu(webGpu, _maxResourceBytes, _useStencilBuffers));
             throw new ArgumentException("Graphics context of type is not supported");
         }
+
+        public bool IsWebGpuSupported => SKGraphiteContext.IsBackendAvailable(SKGraphiteBackend.Dawn);
 
         public bool SupportsIndividualRoundRects => true;
 

@@ -61,6 +61,16 @@ public class WaylandPlatformOptions
 #pragma warning restore AVALONIA_WAYLAND_FORCE_CSD
 
     /// <summary>
+    /// Gets or sets Avalonia rendering modes with fallbacks.
+    /// The first element in the array has the highest priority.
+    /// The default value is: <see cref="WaylandRenderingMode.Egl"/>, <see cref="WaylandRenderingMode.Software"/>.
+    /// </summary>
+    public IReadOnlyList<WaylandRenderingMode> RenderingMode { get; set; } = new[]
+    {
+        WaylandRenderingMode.Egl, WaylandRenderingMode.Software
+    };
+
+    /// <summary>
     /// The OpenGL/OpenGL ES versions to try, in priority order, when creating the GL context.
     /// The first profile the driver supports is used.
     /// </summary>
@@ -89,7 +99,7 @@ public class WaylandPlatformOptions
 
     /// <summary>
     /// Ordered color presentation preferences. Each candidate needs <c>wp_color_manager_v1</c> support
-    /// and a matching EGL config; unsupported candidates are skipped. <see cref="WaylandColorPresentationMode.Sdr"/>
+    /// and a matching surface format; unsupported candidates are skipped. <see cref="WaylandColorPresentationMode.Sdr"/>
     /// ends negotiation and is the implicit final fallback, so null or empty selects SDR. Only WSI
     /// rendering supports advanced color.
     /// </summary>
@@ -123,6 +133,28 @@ public class WaylandPlatformOptions
             //
         }
     }
+}
+
+/// <summary>
+/// Represents the rendering mode for platform graphics.
+/// </summary>
+public enum WaylandRenderingMode
+{
+    /// <summary>
+    /// Avalonia is rendered into a framebuffer.
+    /// </summary>
+    Software = 1,
+
+    /// <summary>
+    /// Enables OpenGL rendering through EGL.
+    /// </summary>
+    Egl = 2,
+
+    /// <summary>
+    /// Enables WebGPU rendering through the native Dawn library. The application has to supply Dawn and a
+    /// Skia library built to use it.
+    /// </summary>
+    WebGpu = 3
 }
 
 /// <summary>

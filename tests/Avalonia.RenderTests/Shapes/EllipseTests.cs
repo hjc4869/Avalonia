@@ -51,7 +51,8 @@ namespace Avalonia.Skia.RenderTests
             RenderOptions.SetEdgeMode(target, EdgeMode.Aliased);
 
             await RenderToFile(target);
-            CompareImages(gpuAllowedError: 0.05);
+            // Skia Graphite antialiases every shape except pixel-aligned rectangles.
+            CompareImages(gpuAllowedError: 0.05, skipWebGpu: true);
         }
 
         [Fact]

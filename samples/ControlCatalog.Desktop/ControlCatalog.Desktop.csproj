@@ -40,4 +40,5 @@
   <Import Project="..\..\build\SampleApp.props" />
   <Import Project="..\..\build\ReferenceCoreLibraries.props" />
   <Import Project="..\..\build\MicroCOM.props" />
+  <Import Project="..\..\build\WebGpuNative.targets" />
 </Project>

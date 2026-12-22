@@ -24,6 +24,7 @@ using Avalonia.X11.Screens;
 using Avalonia.X11.Selections.Clipboard;
 using Avalonia.X11.Selections.DragDrop;
 using Avalonia.X11.Vulkan;
+using Avalonia.X11.WebGpu;
 using static Avalonia.X11.XLib;
 
 namespace Avalonia.X11
@@ -300,6 +301,14 @@ namespace Avalonia.X11
                     if (vulkan != null)
                         return vulkan;
                 }
+
+                if (renderingMode == X11RenderingMode.WebGpu)
+                {
+                    var webGpu = X11WebGpuSupport.TryInitialize(info,
+                        AvaloniaLocator.Current.GetService<WebGpuOptions>());
+                    if (webGpu != null)
+                        return webGpu;
+                }
             }
 
             throw new InvalidOperationException($"{nameof(X11PlatformOptions)}.{nameof(X11PlatformOptions.RenderingMode)} has a value of \"{string.Join(", ", opts.RenderingMode)}\", but no options were applied.");
@@ -409,7 +418,13 @@ namespace Avalonia
         /// <summary>
         /// Enables Vulkan rendering
         /// </summary>
-        Vulkan = 4
+        Vulkan = 4,
+
+        /// <summary>
+        /// Enables WebGPU rendering through the native Dawn library. The application has to supply Dawn and a
+        /// Skia library built to use it.
+        /// </summary>
+        WebGpu = 5
     }
     
     /// <summary>

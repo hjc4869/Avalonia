@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Logging;
 using Avalonia.Platform;
@@ -36,6 +37,9 @@ internal sealed class WebGpuSkiaGpu : ISkiaGpu
     public WebGpuSkiaGpu(IWebGpuPlatformGraphicsContext webGpu, long? maxResourceBytes, bool? useStencilBuffers)
     {
         _webGpu = webGpu;
+        SurfaceProperties = new SKSurfaceProperties(webGpu.SupportsDualSourceBlending
+            ? SKPixelGeometry.RgbHorizontal
+            : SKPixelGeometry.Unknown);
         using (webGpu.EnsureCurrent())
         {
             using var backendContext = new SKGraphiteDawnBackendContext
@@ -75,10 +79,10 @@ internal sealed class WebGpuSkiaGpu : ISkiaGpu
     public ISkiaSurface? TryCreateSurface(PixelSize size, ISkiaGpuRenderSession? session) => null;
 
     /// <summary>
-    /// Subpixel text antialiasing needs dual source blending, which the browser build of Skia gets wrong.
-    /// Without it, every glyph run would interrupt the render pass to copy the target.
+    /// Without dual source blending, every subpixel antialiased glyph run would interrupt the render pass to
+    /// copy the target, so such devices use grayscale antialiasing.
     /// </summary>
-    public SKSurfaceProperties SurfaceProperties { get; } = new(SKPixelGeometry.Unknown);
+    public SKSurfaceProperties SurfaceProperties { get; }
 
     public SKSurface? TryCreateOffscreenSurface(SKImageInfo info)
     {
@@ -152,8 +156,23 @@ internal sealed class WebGpuSkiaGpu : ISkiaGpu
 
             _context.RequestReadPixels(surface, info, source, result => Complete(result?.ToImage()));
 
-            _context.Submit();
-            _ = CompleteAsync();
+            if (!_webGpu.CanWaitForGpu)
+            {
+                _context.Submit();
+                _ = CompleteAsync();
+                return;
+            }
+
+            // The pixels become available after the GPU work, once their buffer is mapped.
+            _context.Submit(new SKGraphiteSubmitInfo { Sync = true });
+            var spin = new SpinWait();
+            while (!isCompleted && !IsLost && Stopwatch.GetElapsedTime(start) < s_readPixelsTimeout)
+            {
+                _context.CheckAsyncWorkCompletion();
+                spin.SpinOnce();
+            }
+
+            Complete(null);
 
             // Frames also complete readbacks, but none may be due.
             async Task CompleteAsync()
@@ -179,11 +198,16 @@ internal sealed class WebGpuSkiaGpu : ISkiaGpu
         using (_webGpu.EnsureCurrent())
         {
             _recorder.Dispose();
-            // Skia terminates the application when a context is destroyed with unfinished GPU work, which there
-            // is no way to check for. This only happens after losing a device, so keep the context alive, which
-            // also prevents its finalization.
-            lock (s_abandonedContexts)
-                s_abandonedContexts.Add(_context);
+            if (_webGpu.CanWaitForGpu)
+                _context.Dispose();
+            else
+            {
+                // Skia terminates the process when a context that can't wait is destroyed with unfinished GPU
+                // work, which there is no way to check for. This only happens after losing a device, so keep
+                // the context alive, which also prevents its finalization.
+                lock (s_abandonedContexts)
+                    s_abandonedContexts.Add(_context);
+            }
         }
         _webGpu.Dispose();
     }

@@ -226,12 +226,6 @@ class WaylandGlobals
         // Collect events from bound globals
         connection.Queue.Roundtrip();
 
-        // GPU swapchain selection. Default is WSI (wl_egl_window +
-        // eglSwapBuffers) — required for NVIDIA and most resilient to driver
-        // quirks. Opt in to the dmabuf path (we own the allocator) by setting
-        // UseDmabufSwapchain = true.
-        var useDmabuf = platformOptions.UseDmabufSwapchain ?? false;
-
         var preferences = platformOptions.ColorPresentationPreferences ?? [];
         var advancedColor = preferences.Count > 0 && preferences[0] != WaylandColorPresentationMode.Sdr;
         if (advancedColor && _knownGlobals.TryGetValue(WpColorManagerV1.ProxyType.Interface.Name, out var colorManagerGlobal))
@@ -241,53 +235,83 @@ class WaylandGlobals
         }
 
         WaylandPlatformGraphics.IWaylandGraphics? gpu = null;
-        if (useDmabuf && LinuxDmabuf != null)
+        foreach (var renderingMode in platformOptions.RenderingMode)
         {
-            gpu = WaylandEglDmaBufPlatformGraphics.TryCreate(connection, this, platformOptions.GlProfiles);
-        }
-        else
-        {
-            if (ColorManager is { } manager)
-            {
-                foreach (var candidate in preferences)
-                {
-                    if (candidate == WaylandColorPresentationMode.Sdr)
-                        break;
-                    if (!manager.TrySelectPresentation(candidate, out var desired))
-                    {
-                        Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
-                            "Color presentation {0} is not supported by the compositor", candidate);
-                        continue;
-                    }
-                    var graphics = WaylandEglWsiPlatformGraphics.TryCreate(connection, platformOptions.GlProfiles,
-                        BuildColorBufferFormats(desired));
-                    if (graphics?.ColorFormat.ColorSpace == desired && manager.TryCreateImageDescription(desired))
-                    {
-                        gpu = graphics;
-                        Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
-                            "Selected color presentation {0}, native format {1}", candidate, graphics.ColorFormat);
-                        break;
-                    }
-                    graphics?.Dispose();
-                    manager.DestroyImageDescription();
-                    Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
-                        "Color presentation {0} failed format or image-description negotiation", candidate);
-                }
-            }
+            if (renderingMode == WaylandRenderingMode.Software)
+                break;
 
-            if (gpu is null)
+            gpu = renderingMode switch
             {
-                ColorManager?.DestroyImageDescription();
-                gpu = WaylandEglWsiPlatformGraphics.TryCreate(connection, platformOptions.GlProfiles,
-                    EglColorBufferFormat.StandardOnly);
-                if (advancedColor)
-                    Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this, "Selected SDR presentation fallback");
-            }
+                WaylandRenderingMode.Egl => TryCreateEglGraphics(platformOptions, preferences, advancedColor),
+                WaylandRenderingMode.WebGpu => TryCreateGraphics(preferences, advancedColor,
+                    colorSpace => WaylandWebGpuPlatformGraphics.TryCreate(connection, WlCompositor, colorSpace)),
+                _ => null
+            };
+            if (gpu is not null)
+                break;
         }
 
         worker.PlatformGraphics.Initialize(gpu);
 
         // TODO: sanity checks
+    }
+
+    private WaylandPlatformGraphics.IWaylandGraphics? TryCreateEglGraphics(WaylandPlatformOptions platformOptions,
+        IReadOnlyList<WaylandColorPresentationMode> preferences, bool advancedColor)
+    {
+        // GPU swapchain selection. Default is WSI (wl_egl_window +
+        // eglSwapBuffers) — required for NVIDIA and most resilient to driver
+        // quirks. Opt in to the dmabuf path (we own the allocator) by setting
+        // UseDmabufSwapchain = true.
+        if (platformOptions.UseDmabufSwapchain == true && LinuxDmabuf != null)
+            return WaylandEglDmaBufPlatformGraphics.TryCreate(Connection, this, platformOptions.GlProfiles);
+
+        return TryCreateGraphics(preferences, advancedColor, colorSpace =>
+            WaylandEglWsiPlatformGraphics.TryCreate(Connection, platformOptions.GlProfiles,
+                colorSpace == PlatformColorSpace.Unmanaged
+                    ? EglColorBufferFormat.StandardOnly
+                    : BuildColorBufferFormats(colorSpace)));
+    }
+
+    /// <summary>
+    /// Creates graphics for the first color presentation that both the compositor and the graphics API support,
+    /// falling back to standard output.
+    /// </summary>
+    private WaylandPlatformGraphics.IWaylandGraphics? TryCreateGraphics(
+        IReadOnlyList<WaylandColorPresentationMode> preferences, bool advancedColor,
+        Func<PlatformColorSpace, WaylandPlatformGraphics.IWaylandGraphics?> tryCreate)
+    {
+        if (ColorManager is { } manager)
+        {
+            foreach (var candidate in preferences)
+            {
+                if (candidate == WaylandColorPresentationMode.Sdr)
+                    break;
+                if (!manager.TrySelectPresentation(candidate, out var desired))
+                {
+                    Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
+                        "Color presentation {0} is not supported by the compositor", candidate);
+                    continue;
+                }
+                var graphics = tryCreate(desired);
+                if (graphics?.ColorFormat.ColorSpace == desired && manager.TryCreateImageDescription(desired))
+                {
+                    Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
+                        "Selected color presentation {0}, native format {1}", candidate, graphics.ColorFormat);
+                    return graphics;
+                }
+                graphics?.Dispose();
+                manager.DestroyImageDescription();
+                Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this,
+                    "Color presentation {0} failed format or image-description negotiation", candidate);
+            }
+        }
+
+        ColorManager?.DestroyImageDescription();
+        var standard = tryCreate(PlatformColorSpace.Unmanaged);
+        if (advancedColor && standard is not null)
+            Logger.TryGet(LogEventLevel.Information, "Wayland")?.Log(this, "Selected SDR presentation fallback");
+        return standard;
     }
 
     // FP16 comes first for every advanced color surface: 10-bit configs carry only two alpha bits,

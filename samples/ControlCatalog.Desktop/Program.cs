@@ -60,6 +60,20 @@ namespace ControlCatalog.Desktop
                     return args[idx + 1];
                 return null;
             }
+            if (args.Contains("--webgpu"))
+            {
+                builder
+                    .With(new X11PlatformOptions
+                    {
+                        RenderingMode = [X11RenderingMode.WebGpu],
+                        EnableMultiTouch = true,
+                        UseDBusMenu = true,
+                        EnableIme = true
+                    })
+                    .With(new WaylandPlatformOptions { RenderingMode = [WaylandRenderingMode.WebGpu] })
+                    .With(new WebGpuOptions { EnableValidation = args.Contains("--webgpu-validation") });
+            }
+
             if (args.Contains("--fbdev"))
             {
                  SilenceConsole();

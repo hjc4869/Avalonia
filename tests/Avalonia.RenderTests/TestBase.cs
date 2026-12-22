@@ -48,6 +48,9 @@ namespace Avalonia.Skia.RenderTests
                 await TestRenderHelper.RenderCompositedToFile(target, glesPath, MesaSoftwareRenderer.Gl, dpi);
             if (MesaSoftwareRenderer.VulkanEnabled)
                 await TestRenderHelper.RenderCompositedToFile(target, vulkanPath, MesaSoftwareRenderer.Vulkan, dpi);
+            if (WebGpuTestRenderer.Enabled)
+                await TestRenderHelper.RenderCompositedToFile(target,
+                    Path.Combine(OutputPath, testName + ".composited.webgpu.out.png"), WebGpuTestRenderer.Graphics, dpi);
         }
 
         /// <param name="testName">The base name of the compared images.</param>
@@ -61,9 +64,10 @@ namespace Avalonia.Skia.RenderTests
         /// Error tolerance override for Mesa GPU outputs, for tests with known minor
         /// rasterization differences between GPU and CPU rendering.
         /// </param>
+        /// <param name="skipWebGpu">Skips the WebGPU output comparison.</param>
         protected void CompareImages([CallerMemberName] string testName = "",
             bool skipImmediate = false, bool skipCompositor = false, bool skipGpu = false,
-            double? gpuAllowedError = null)
+            double? gpuAllowedError = null, bool skipWebGpu = false)
         {
             var expectedPath = Path.Combine(OutputPath, testName + ".expected.png");
 
@@ -92,6 +96,8 @@ namespace Avalonia.Skia.RenderTests
                             Compare("composited.gles", gpuAllowedError ?? AllowedError);
                         if (MesaSoftwareRenderer.VulkanEnabled)
                             Compare("composited.vulkan", gpuAllowedError ?? AllowedError);
+                        if (WebGpuTestRenderer.Enabled && !skipWebGpu)
+                            Compare("composited.webgpu", gpuAllowedError ?? AllowedError);
                     }
                 }
             }

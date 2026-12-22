@@ -22,6 +22,7 @@ using Avalonia.Platform.Storage.FileIO;
 using Avalonia.Platform.Surfaces;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using Avalonia.WebGpu;
 using Avalonia.X11.Glx;
 using Avalonia.X11.NativeDialogs;
 using Avalonia.X11.Selections.DragDrop;
@@ -145,7 +146,7 @@ namespace Avalonia.X11
             {
                 visualInfo = X11EglHelper.GetVisualInfo(_x11, egl.Display);
             }
-            else if (glfeature == null)
+            else if (glfeature is null or WebGpuPlatformGraphics)
                 visualInfo = _x11.TransparentVisualInfo;
 
             var visual = IntPtr.Zero;

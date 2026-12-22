@@ -62,7 +62,8 @@ namespace Avalonia.Skia
 
         /// <summary>
         /// Copies an area of a Graphite surface into a raster image of the same size, passing null when that
-        /// fails. The callback runs some time later, since browsers can't wait for the GPU.
+        /// fails. The callback runs before the method returns if the platform can wait for the GPU, otherwise
+        /// some time later.
         /// </summary>
         void RequestReadPixels(SKSurface surface, SKImageInfo info, SKRectI source, Action<SKImage?> completed) =>
             throw new NotSupportedException();

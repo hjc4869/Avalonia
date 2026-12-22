@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    WebGPU rendering needs Dawn and a Skia library that was built to use it, which regular builds don't include.
+    Set WebGpuNativeDirectory to the folder with both libraries to replace the default Skia library with them.
+  -->
+  <Target Name="CopyWebGpuNativeLibraries" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(WebGpuNativeDirectory)' != ''">
+    <ItemGroup>
+      <_WebGpuNativeLibrary Include="$(WebGpuNativeDirectory)/*.so;$(WebGpuNativeDirectory)/*.dylib;$(WebGpuNativeDirectory)/*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_WebGpuNativeLibrary)' == ''" Text="No native libraries found in '$(WebGpuNativeDirectory)'." />
+    <Copy SourceFiles="@(_WebGpuNativeLibrary)" DestinationFolder="$(OutDir)runtimes/$(NETCoreSdkPortableRuntimeIdentifier)/native" />
+  </Target>
+</Project>

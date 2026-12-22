@@ -137,6 +137,11 @@ internal sealed partial class BrowserWebGpuContext : IWebGpuPlatformGraphicsCont
     public IntPtr Instance => s_instance;
     public IntPtr Device { get; }
     public IntPtr Queue { get; }
+    public bool CanWaitForGpu => false;
+
+    // The device is created without it, see webGpuRenderTarget.ts.
+    public bool SupportsDualSourceBlending => false;
+
     public bool IsLost => BrowserWebGpuRenderTarget.GetDeviceHandle() != Device;
 
     public IDisposable EnsureCurrent() => Disposable.Empty;

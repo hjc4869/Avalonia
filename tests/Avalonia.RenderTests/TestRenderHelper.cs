@@ -12,6 +12,7 @@ using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
+using Avalonia.WebGpu;
 using SkiaSharp;
 using Xunit;
 
@@ -87,6 +88,7 @@ static class TestRenderHelper
                 {
                     null => new BitmapFramebufferSurface(writableBitmap),
                     EglPlatformGraphics => new FboReadbackGlPlatformSurface(writableBitmap, scaling),
+                    WebGpuPlatformGraphics => new WebGpuReadbackPlatformSurface(writableBitmap, scaling),
                     _ => new VulkanReadbackPlatformSurface(writableBitmap, scaling)
                 };
                 var root = new TestRenderRoot(scaling, null!);

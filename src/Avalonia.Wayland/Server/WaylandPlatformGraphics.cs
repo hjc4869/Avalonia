@@ -11,6 +11,11 @@ class WaylandPlatformGraphics : IPlatformGraphicsWithFeatures, IPlatformGraphics
 
     public interface IWaylandGraphics : IDisposable
     {
+        /// <summary>
+        /// The color format surfaces report, as negotiated with the graphics API.
+        /// </summary>
+        PlatformSurfaceColorFormat ColorFormat => default;
+
         IPlatformGraphicsContext CreateContext();
         IPlatformRenderSurface CreateRenderSurface(WSurface surface);
     }
