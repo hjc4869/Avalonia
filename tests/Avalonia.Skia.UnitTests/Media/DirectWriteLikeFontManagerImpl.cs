@@ -343,7 +343,12 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var skTypeface = SKTypeface.FromData(GetData(family.Faces[0].Uri));
 
-            return skTypeface?.ContainsGlyph(codepoint) == true;
+            if (skTypeface is null)
+                return false;
+
+            using var font = new SKFont(skTypeface);
+
+            return font.ContainsGlyph(codepoint);
         }
 
         private SKTypeface Load(Face face)
