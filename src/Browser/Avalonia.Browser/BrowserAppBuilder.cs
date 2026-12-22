@@ -1,6 +1,7 @@
 ﻿using System;
 using System.ComponentModel;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Browser.Interop;
@@ -14,7 +15,12 @@ public enum BrowserRenderingMode
 {
     Software2D = 1,
     WebGL1,
-    WebGL2
+    WebGL2,
+
+    /// <summary>
+    /// Renders with the WebGPU API of the browser. Requires a secure context.
+    /// </summary>
+    WebGpu
 }
 
 public record BrowserPlatformOptions
@@ -30,7 +36,7 @@ public record BrowserPlatformOptions
     };
 
     /// <summary>
-    /// Requests extended-range linear sRGB output with WebGL2, falling back to SDR when unavailable.
+    /// Requests extended-range linear sRGB output with WebGL2 or WebGPU, falling back to SDR when unavailable.
     /// Requires experimental HDR canvas APIs in Chromium and an HDR-capable display for HDR presentation.
     /// </summary>
     [Unstable("Depends on experimental browser APIs.")]
@@ -160,12 +166,19 @@ public static class BrowserAppBuilder
 
         BrowserWindowingPlatform.GlobalThis = DomHelper.GetGlobalThis();
 
+        var useWebGpu = options.RenderingMode.Contains(BrowserRenderingMode.WebGpu);
+
         if (BrowserWindowingPlatform.IsThreadingEnabled)
         {
             // Created on the main thread so its JS side can signal the dispatcher thread directly.
             BrowserWindowingPlatform.WakeupEvent ??= new BrowserAtomicsWakeupEvent();
             MultiThreadedDispatcherHelper.SetWakeupEvent(BrowserWindowingPlatform.WakeupEvent.Pointer);
-            await RenderWorker.InitializeAsync();
+            await RenderWorker.InitializeAsync(useWebGpu);
+        }
+        else if (useWebGpu)
+        {
+            // When this fails, creating the render target falls back to the next rendering mode.
+            await BrowserWebGpuRenderTarget.InitializeAsync();
         }
 
         if (builder.WindowingSubsystemInitializer is null)

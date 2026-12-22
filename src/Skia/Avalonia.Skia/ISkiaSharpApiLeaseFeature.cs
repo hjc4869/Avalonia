@@ -16,8 +16,31 @@ public interface ISkiaSharpApiLease : IDisposable
 {
     SKCanvas SkCanvas { get; }
     GRContext? GrContext { get; }
+
+    /// <summary>
+    /// The recorder to create Skia Graphite surfaces and textures with, or null when the surface isn't
+    /// drawn by Graphite. Graphite has no <see cref="GrContext"/>. The recorder must not be snapped.
+    /// </summary>
+    SKGraphiteRecorder? GraphiteRecorder => null;
+
     SKSurface? SkSurface { get; }
     double CurrentOpacity { get; }
+
+    /// <summary>
+    /// Copies an area of a surface into a raster image, converting it to the given format. Unlike
+    /// <see cref="SKSurface.ReadPixels(SKImageInfo, IntPtr, int, int, int)"/>, this also works for surfaces
+    /// created with <see cref="GraphiteRecorder"/>.
+    /// </summary>
+    /// <param name="surface">The surface to read, for example <see cref="SkSurface"/>.</param>
+    /// <param name="info">The format of the image. Its size has to match <paramref name="source"/>.</param>
+    /// <param name="source">The area to copy, in pixels of the surface.</param>
+    /// <param name="completed">
+    /// Receives the image, which it has to dispose, or null if the area can't be read. It runs before the method
+    /// returns, except with WebGPU in a browser, where it runs after the lease ended.
+    /// </param>
+    void RequestReadPixels(SKSurface surface, SKImageInfo info, SKRectI source, Action<SKImage?> completed) =>
+        completed(SkiaPixelReader.TryRead(surface, info, source));
+
     ISkiaSharpPlatformGraphicsApiLease? TryLeasePlatformGraphicsApi();
 
     /// <summary>

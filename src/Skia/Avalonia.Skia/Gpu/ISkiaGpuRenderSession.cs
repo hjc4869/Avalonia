@@ -11,9 +11,9 @@ namespace Avalonia.Skia
     public interface ISkiaGpuRenderSession : IDisposable
     {
         /// <summary>
-        /// GrContext used by this session.
+        /// GrContext used by this session, or null when the session draws with Skia Graphite.
         /// </summary>
-        GRContext GrContext { get; }
+        GRContext? GrContext { get; }
 
         /// <summary>
         /// Canvas that will be used to render.
