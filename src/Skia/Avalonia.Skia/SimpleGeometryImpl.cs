@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SkiaSharp;
 
 namespace Avalonia.Skia;
@@ -5,7 +6,8 @@ namespace Avalonia.Skia;
 /// <summary>
 /// A Skia geometry defined by stroke and fill paths.
 /// </summary>
-internal sealed class SimpleGeometryImpl(SKPath strokePath, SKPath? fillPath, Rect? bounds = null)
+internal sealed class SimpleGeometryImpl(SKPath strokePath, SKPath? fillPath,
+    IReadOnlyList<SKPoint>? emptyFigures = null)
     : GeometryImpl
 {
     /// <inheritdoc />
@@ -15,5 +17,7 @@ internal sealed class SimpleGeometryImpl(SKPath strokePath, SKPath? fillPath, Re
     public override SKPath? FillPath { get; } = CachePathBounds(fillPath);
 
     /// <inheritdoc />
-    public override Rect Bounds { get; } = bounds ?? strokePath.TightBounds.ToAvaloniaRect();
+    public override Rect Bounds { get; } = GetBounds(strokePath, emptyFigures);
+
+    internal override IReadOnlyList<SKPoint>? EmptyFigures { get; } = emptyFigures;
 }

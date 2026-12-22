@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Platform;
 using SkiaSharp;
 
@@ -24,7 +26,8 @@ namespace Avalonia.Skia
                 transformedPath.Transform(matrix);
 
             StrokePath = CachePathBounds(transformedPath);
-            Bounds = transformedPath?.TightBounds.ToAvaloniaRect() ?? default;
+            EmptyFigures = source.EmptyFigures?.Select(matrix.MapPoint).ToArray();
+            Bounds = GetBounds(transformedPath, EmptyFigures);
             
             if (ReferenceEquals(source.StrokePath, source.FillPath))
                 FillPath = transformedPath;
@@ -35,6 +38,9 @@ namespace Avalonia.Skia
                 FillPath = CachePathBounds(transformedPath);
             }
         }
+
+        /// <inheritdoc />
+        internal override IReadOnlyList<SKPoint>? EmptyFigures { get; }
 
         /// <inheritdoc />
         public override SKPath? StrokePath { get; }
